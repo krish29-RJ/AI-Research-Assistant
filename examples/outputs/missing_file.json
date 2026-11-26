@@ -1,0 +1,15 @@
+{
+  "status": "error",
+  "papers": [],
+  "document": null,
+  "path": null,
+  "errors": [
+    {
+      "code": "file_not_found",
+      "message": "PDF file does not exist",
+      "source": null,
+      "retryable": false
+    }
+  ],
+  "warnings": []
+}

@@ -1,0 +1,23 @@
+{
+  "status": "ok",
+  "papers": [
+    {
+      "paper_id": "doi:10.1038/nphys1170",
+      "title": "Measured measurement",
+      "authors": [
+        "Markus Aspelmeyer"
+      ],
+      "published": "2009-01",
+      "source": "crossref",
+      "url": "https://doi.org/10.1038/nphys1170",
+      "doi": "10.1038/nphys1170",
+      "abstract": null,
+      "pdf_url": "http://www.nature.com/articles/nphys1170.pdf",
+      "journal": "Nature Physics"
+    }
+  ],
+  "document": null,
+  "path": null,
+  "errors": [],
+  "warnings": []
+}

@@ -1,0 +1,15 @@
+# Exact dependency versions used for the verified Python 3.13 development environment.
+# Install using: python -m pip install -r requirements-dev.lock
+certifi==2026.11.20
+charset-normalizer==3.5.3
+idna==3.20
+iniconfig==2.3.1
+packaging==26.4
+pillow==13.0.0
+pluggy==1.7.0
+Pygments==2.21.0
+pypdf==6.21.4
+pytest==9.2.0
+reportlab==4.5.1
+requests==2.34.2
+urllib3==2.8.0

@@ -1,0 +1,16 @@
+{
+  "status": "ok",
+  "message": {
+    "items": [
+      {
+        "DOI": "10.5555/3295222.3295349",
+        "title": ["Attention Is All You Need"],
+        "author": [{"given": "Ashish", "family": "Vaswani"}],
+        "published": {"date-parts": [[2017]]},
+        "container-title": ["Fixture Proceedings"],
+        "abstract": "<jats:p>Fixture <jats:italic>abstract</jats:italic>.</jats:p>",
+        "URL": "https://doi.org/10.5555/3295222.3295349"
+      }
+    ]
+  }
+}

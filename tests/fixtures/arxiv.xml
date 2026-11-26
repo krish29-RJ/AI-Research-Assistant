@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
+  <entry>
+    <id>http://arxiv.org/abs/1706.03762v7</id>
+    <title>Attention Is All You Need</title>
+    <summary>A fixture abstract for parser testing.</summary>
+    <published>2017-06-12T17:57:34Z</published>
+    <author><name>Ashish Vaswani</name></author>
+    <arxiv:doi>10.5555/3295222.3295349</arxiv:doi>
+    <link title="pdf" type="application/pdf" href="http://arxiv.org/pdf/1706.03762v7"/>
+  </entry>
+</feed>

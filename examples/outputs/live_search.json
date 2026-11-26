@@ -1,0 +1,65 @@
+{
+  "status": "ok",
+  "papers": [
+    {
+      "paper_id": "arxiv:2105.02723v1",
+      "title": "Do You Even Need Attention? A Stack of Feed-Forward Layers Does Surprisingly Well on ImageNet",
+      "authors": [
+        "Luke Melas-Kyriazi"
+      ],
+      "published": "2021-05-06T14:42:39Z",
+      "source": "arxiv",
+      "url": "https://arxiv.org/abs/2105.02723v1",
+      "doi": null,
+      "abstract": "The strong performance of vision transformers on image classification and other vision tasks is often attributed to the design of their multi-head attention layers. However, the extent to which attention is responsible for this strong performance remains unclear. In this short report, we ask: is the attention layer even necessary? Specifically, we replace the attention layer in a vision transformer with a feed-forward layer applied over the patch dimension. The resulting architecture is simply a series of feed-forward layers applied over the patch and feature dimensions in an alternating fashion. In experiments on ImageNet, this architecture performs surprisingly well: a ViT/DeiT-base-sized model obtains 74.9\\% top-1 accuracy, compared to 77.9\\% and 79.9\\% for ViT and DeiT respectively. These results indicate that aspects of vision transformers other than attention, such as the patch embedding, may be more responsible for their strong performance than previously thought. We hope these results prompt the community to spend more time trying to understand why our current models are as effective as they are.",
+      "pdf_url": "https://arxiv.org/pdf/2105.02723v1",
+      "journal": null
+    },
+    {
+      "paper_id": "arxiv:2512.19700v1",
+      "title": "\"All You Need\" is Not All You Need for a Paper Title: On the Origins of a Scientific Meme",
+      "authors": [
+        "Anton Alyakin"
+      ],
+      "published": "2025-12-03T17:36:45Z",
+      "source": "arxiv",
+      "url": "https://arxiv.org/abs/2512.19700v1",
+      "doi": null,
+      "abstract": "The 2017 paper ''Attention Is All You Need'' introduced the Transformer architecture-and inadvertently spawned one of machine learning's most persistent naming conventions. We analyze 717 arXiv preprints containing ''All You Need'' in their titles (2009-2025), finding exponential growth ($R^2$ > 0.994) following the original paper, with 200 titles in 2025 alone. Among papers following the canonical ''X [Is] All You Need'' structure, ''Attention'' remains the most frequently claimed necessity (28 occurrences). Situating this phenomenon within memetic theory, we argue the pattern's success reflects competitive pressures in scientific communication that increasingly favor memorability over precision. Whether this trend represents harmless academic whimsy or symptomatic sensationalism, we leave-with appropriate self-awareness-to the reader.",
+      "pdf_url": "https://arxiv.org/pdf/2512.19700v1",
+      "journal": null
+    },
+    {
+      "paper_id": "doi:10.1007/978-3-031-84300-6_13",
+      "title": "Is Attention All You Need?",
+      "authors": [
+        "Patrick Mineault"
+      ],
+      "published": "2025",
+      "source": "crossref",
+      "url": "https://doi.org/10.1007/978-3-031-84300-6_13",
+      "doi": "10.1007/978-3-031-84300-6_13",
+      "abstract": null,
+      "pdf_url": null,
+      "journal": "From Human Attention to Computational Attention"
+    },
+    {
+      "paper_id": "doi:10.2139/ssrn.4993784",
+      "title": "Attention Is All You Need: An Analysis Of The Valuation Of Artificial Intelligence Tokens",
+      "authors": [
+        "Mfon Akpan"
+      ],
+      "published": "2024",
+      "source": "crossref",
+      "url": "https://doi.org/10.2139/ssrn.4993784",
+      "doi": "10.2139/ssrn.4993784",
+      "abstract": "This study discusses the parameters that define the value of artificial intelligence (AI) tokens based on user interaction, their pricing mechanism, and their correlation with the predicted value thus evaluating AI token valuation based on user engagement, pricing, and website visits. This study tests hypotheses that examine the factors that influence the value of AI tokens. Using data from ten AI tokens, the study employs correlation and regression analyses to examine these relationships. The results show that monthly active users (MAU) and website visits significantly predict valuation, while pricing shows a marginal effect. This research provides insights for stakeholders in understanding economic factors affecting AI token values, emphasizing user engagement and pricing strategies.&nbsp;",
+      "pdf_url": null,
+      "journal": null
+    }
+  ],
+  "document": null,
+  "path": null,
+  "errors": [],
+  "warnings": []
+}

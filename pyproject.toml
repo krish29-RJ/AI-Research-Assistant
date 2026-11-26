@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-research-tools"
+version = "0.1.0"
+description = "Research search, metadata and page-aware PDF extraction tools"
+requires-python = ">=3.10"
+dependencies = ["requests>=2.32,<3", "pypdf>=6,<7"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10", "reportlab>=4,<5"]
+
+[project.scripts]
+research-tools = "research_tools.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
