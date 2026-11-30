@@ -7,7 +7,14 @@ name = "ai-research-tools"
 version = "0.1.0"
 description = "Research search, metadata and page-aware PDF extraction tools"
 requires-python = ">=3.10"
-dependencies = ["requests>=2.32,<3", "pypdf>=6,<7"]
+dependencies = [
+    "requests>=2.32,<3",
+    "pypdf>=6,<7",
+    "pydantic>=2.8",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "python-multipart>=0.0.9"
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<10", "reportlab>=4,<5"]

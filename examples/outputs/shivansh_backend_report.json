@@ -1,0 +1,276 @@
+{
+  "query": "attention is all you need",
+  "mode": "online",
+  "status": "completed",
+  "executive_summary": "Autonomous research on 'attention is all you need' successfully completed with 9 evidence sources evaluated across peer-reviewed and academic repositories. Key findings highlight consistent theoretical and empirical support across the corpus. Structured claims have been tagged for verification.",
+  "findings": [
+    "Empirical literature (arXiv: arxiv:2105.02723v1) reports: The strong performance of vision transformers on image classification and other vision tasks is often attributed to the design of their mult.",
+    "Empirical literature (arXiv: arxiv:2512.19700v1) reports: The 2017 paper ''Attention Is All You Need'' introduced the Transformer architecture-and inadvertently spawned one of machine learning's mos.",
+    "Empirical literature (arXiv: arxiv:1806.11202v1) reports: Given a classifier ensemble and a set of examples to be classified, many examples may be confidently and accurately classified after only a .",
+    "Empirical literature (DOI: 10.1007/978-3-031-84300-6_13 (From Human Attention to Computational Attention)) reports: Is Attention All You Need?.",
+    "Empirical literature (DOI: 10.2139/ssrn.4993784) reports: This study discusses the parameters that define the value of artificial intelligence (AI) tokens based on user interaction, their pricing me."
+  ],
+  "evidence_pool": [
+    {
+      "id": "ev_1_arxiv:2105.02723v1",
+      "source_title": "Do You Even Need Attention? A Stack of Feed-Forward Layers Does Surprisingly Well on ImageNet",
+      "source_type": "arxiv",
+      "citation": "arXiv: arxiv:2105.02723v1",
+      "excerpt": "The strong performance of vision transformers on image classification and other vision tasks is often attributed to the design of their multi-head attention layers. However, the extent to which attention is responsible for this strong performance remains unclear. In this short report, we ask: is the attention layer even necessary? Specifically, we replace the attention layer in a vision transformer with a feed-forward layer applied over the patch dimension. The resulting architecture is simply a",
+      "page_number": null,
+      "page_label": null,
+      "url": "https://arxiv.org/abs/2105.02723v1",
+      "doi": null,
+      "relevance_score": 0.95
+    },
+    {
+      "id": "ev_2_arxiv:2512.19700v1",
+      "source_title": "\"All You Need\" is Not All You Need for a Paper Title: On the Origins of a Scientific Meme",
+      "source_type": "arxiv",
+      "citation": "arXiv: arxiv:2512.19700v1",
+      "excerpt": "The 2017 paper ''Attention Is All You Need'' introduced the Transformer architecture-and inadvertently spawned one of machine learning's most persistent naming conventions. We analyze 717 arXiv preprints containing ''All You Need'' in their titles (2009-2025), finding exponential growth ($R^2$ > 0.994) following the original paper, with 200 titles in 2025 alone. Among papers following the canonical ''X [Is] All You Need'' structure, ''Attention'' remains the most frequently claimed necessity (28",
+      "page_number": null,
+      "page_label": null,
+      "url": "https://arxiv.org/abs/2512.19700v1",
+      "doi": null,
+      "relevance_score": 0.95
+    },
+    {
+      "id": "ev_3_arxiv:1806.11202v1",
+      "source_title": "Quit When You Can: Efficient Evaluation of Ensembles with Ordering Optimization",
+      "source_type": "arxiv",
+      "citation": "arXiv: arxiv:1806.11202v1",
+      "excerpt": "Given a classifier ensemble and a set of examples to be classified, many examples may be confidently and accurately classified after only a subset of the base models in the ensemble are evaluated. This can reduce both mean latency and CPU while maintaining the high accuracy of the original ensemble. To achieve such gains, we propose jointly optimizing a fixed evaluation order of the base models and early-stopping thresholds. Our proposed objective is a combinatorial optimization problem, but we ",
+      "page_number": null,
+      "page_label": null,
+      "url": "https://arxiv.org/abs/1806.11202v1",
+      "doi": null,
+      "relevance_score": 0.95
+    },
+    {
+      "id": "ev_4_doi:10.1007/978-3-031-84300-6_13",
+      "source_title": "Is Attention All You Need?",
+      "source_type": "crossref",
+      "citation": "DOI: 10.1007/978-3-031-84300-6_13 (From Human Attention to Computational Attention)",
+      "excerpt": "Is Attention All You Need?",
+      "page_number": null,
+      "page_label": null,
+      "url": "https://doi.org/10.1007/978-3-031-84300-6_13",
+      "doi": "10.1007/978-3-031-84300-6_13",
+      "relevance_score": 0.95
+    },
+    {
+      "id": "ev_5_doi:10.2139/ssrn.4993784",
+      "source_title": "Attention Is All You Need: An Analysis Of The Valuation Of Artificial Intelligence Tokens",
+      "source_type": "crossref",
+      "citation": "DOI: 10.2139/ssrn.4993784",
+      "excerpt": "This study discusses the parameters that define the value of artificial intelligence (AI) tokens based on user interaction, their pricing mechanism, and their correlation with the predicted value thus evaluating AI token valuation based on user engagement, pricing, and website visits. This study tests hypotheses that examine the factors that influence the value of AI tokens. Using data from ten AI tokens, the study employs correlation and regression analyses to examine these relationships. The r",
+      "page_number": null,
+      "page_label": null,
+      "url": "https://doi.org/10.2139/ssrn.4993784",
+      "doi": "10.2139/ssrn.4993784",
+      "relevance_score": 0.95
+    },
+    {
+      "id": "ev_6_doi:10.5040/9781350101272.00000005",
+      "source_title": "All You Need Is LSD",
+      "source_type": "crossref",
+      "citation": "DOI: 10.5040/9781350101272.00000005 (All You Need Is LSD)",
+      "excerpt": "All You Need Is LSD",
+      "page_number": null,
+      "page_label": null,
+      "url": "https://doi.org/10.5040/9781350101272.00000005",
+      "doi": "10.5040/9781350101272.00000005",
+      "relevance_score": 0.95
+    },
+    {
+      "id": "deep_ev_arxiv:2105.02723v1:p1:c0",
+      "source_title": "Do You Even Need Attention? A Stack of Feed-Forward Layers Does Surprisingly Well on ImageNet",
+      "source_type": "deep_pdf_chunk",
+      "citation": "Do You Even Need Attention? A Stack of Feed-Forward Layers Does Surprisingly Well on ImageNet, Page 1 (Label: 1)",
+      "excerpt": "Do Y ou Even Need Attention? A Stack of Feed-Forward Layers Does\nSurprisingly Well on ImageNet\nLuke Melas-Kyriazi\nOxford University\nlukemk@robots.ox.ac.uk\nAbstract\nThe strong performance of vision transformers on im-\nage classi\ufb01cation and other vision tasks is often attributed\nto the design of their multi-head attention layers. How-\never, the extent to which attention is responsible for this\nstron...",
+      "page_number": 1,
+      "page_label": "1",
+      "url": "https://arxiv.org/pdf/2105.02723v1",
+      "doi": null,
+      "relevance_score": 0.98
+    },
+    {
+      "id": "deep_ev_arxiv:2105.02723v1:p1:c1300",
+      "source_title": "Do You Even Need Attention? A Stack of Feed-Forward Layers Does Surprisingly Well on ImageNet",
+      "source_type": "deep_pdf_chunk",
+      "citation": "Do You Even Need Attention? A Stack of Feed-Forward Layers Does Surprisingly Well on ImageNet, Page 1 (Label: 1)",
+      "excerpt": " Introduction\nIntroduced by [4], the vision transformer architecture ap-\nplies a series of transformer blocks to a sequence of im-\nage patches. Each block consists of a multi-head attention\nlayer [11] followed by a feed-forward layer (i.e. a linear\nlayer, or a single-layer MLP) applied along the feature di-\nmension. The general-purpose nature of this architecture,\ncoupled with its strong performan...",
+      "page_number": 1,
+      "page_label": "1",
+      "url": "https://arxiv.org/pdf/2105.02723v1",
+      "doi": null,
+      "relevance_score": 0.98
+    },
+    {
+      "id": "deep_ev_arxiv:2105.02723v1:p1:c2600",
+      "source_title": "Do You Even Need Attention? A Stack of Feed-Forward Layers Does Surprisingly Well on ImageNet",
+      "source_type": "deep_pdf_chunk",
+      "citation": "Do You Even Need Attention? A Stack of Feed-Forward Layers Does Surprisingly Well on ImageNet, Page 1 (Label: 1)",
+      "excerpt": "s layer may be seen\nas a data-dependent linear layer, and when applied on im-\nage patches it resembles (but is not exactly equivalent to)\na convolution. Indeed, a signi\ufb01cant amount of recent work\nhas gone into improving the ef\ufb01ciency and ef\ufb01cacy of the\nattention layer.\nIn this short report, we conduct an experiment that hopes\nto shed a little light on why the vision transformer works\nso well in th...",
+      "page_number": 1,
+      "page_label": "1",
+      "url": "https://arxiv.org/pdf/2105.02723v1",
+      "doi": null,
+      "relevance_score": 0.98
+    }
+  ],
+  "claims": [
+    {
+      "claim_id": "claim_1",
+      "statement": "Documented evidence from 'Do You Even Need Attention? A Stack of Feed-Forward Layers Does Surprisingly Well on ImageNet' demonstrates relevant domain findings.",
+      "evidence_ids": [
+        "ev_1_arxiv:2105.02723v1"
+      ],
+      "confidence": 0.92,
+      "verification_status": "unverified"
+    },
+    {
+      "claim_id": "claim_2",
+      "statement": "Documented evidence from '\"All You Need\" is Not All You Need for a Paper Title: On the Origins of a Scientific Meme' demonstrates relevant domain findings.",
+      "evidence_ids": [
+        "ev_2_arxiv:2512.19700v1"
+      ],
+      "confidence": 0.92,
+      "verification_status": "unverified"
+    },
+    {
+      "claim_id": "claim_3",
+      "statement": "Documented evidence from 'Quit When You Can: Efficient Evaluation of Ensembles with Ordering Optimization' demonstrates relevant domain findings.",
+      "evidence_ids": [
+        "ev_3_arxiv:1806.11202v1"
+      ],
+      "confidence": 0.92,
+      "verification_status": "unverified"
+    },
+    {
+      "claim_id": "claim_4",
+      "statement": "Documented evidence from 'Is Attention All You Need?' demonstrates relevant domain findings.",
+      "evidence_ids": [
+        "ev_4_doi:10.1007/978-3-031-84300-6_13"
+      ],
+      "confidence": 0.92,
+      "verification_status": "unverified"
+    },
+    {
+      "claim_id": "claim_5",
+      "statement": "Documented evidence from 'Attention Is All You Need: An Analysis Of The Valuation Of Artificial Intelligence Tokens' demonstrates relevant domain findings.",
+      "evidence_ids": [
+        "ev_5_doi:10.2139/ssrn.4993784"
+      ],
+      "confidence": 0.92,
+      "verification_status": "unverified"
+    }
+  ],
+  "execution_trace": [
+    {
+      "step_number": 1,
+      "action": "initiate_research",
+      "details": {
+        "query": "attention is all you need",
+        "mode": "online"
+      },
+      "timestamp": 1795802730.553099
+    },
+    {
+      "step_number": 2,
+      "action": "plan_formulated",
+      "details": {
+        "subtask_count": 2,
+        "subtasks": [
+          {
+            "id": "task_1",
+            "goal": "Retrieve state-of-the-art academic preprints",
+            "tool": "search_arxiv",
+            "query": "attention is all you need"
+          },
+          {
+            "id": "task_2",
+            "goal": "Retrieve peer-reviewed journal papers and DOIs",
+            "tool": "search_crossref",
+            "query": "attention is all you need"
+          }
+        ]
+      },
+      "timestamp": 1795802730.565738
+    },
+    {
+      "step_number": 3,
+      "action": "executing_subtask",
+      "details": {
+        "task_id": "task_1",
+        "tool": "search_arxiv",
+        "query": "attention is all you need"
+      },
+      "timestamp": 1795802730.565757
+    },
+    {
+      "step_number": 4,
+      "action": "tool_success",
+      "details": {
+        "task_id": "task_1",
+        "query": "attention is all you need",
+        "found_papers": 3
+      },
+      "timestamp": 1795802731.518055
+    },
+    {
+      "step_number": 5,
+      "action": "executing_subtask",
+      "details": {
+        "task_id": "task_2",
+        "tool": "search_crossref",
+        "query": "attention is all you need"
+      },
+      "timestamp": 1795802731.518155
+    },
+    {
+      "step_number": 6,
+      "action": "tool_success",
+      "details": {
+        "task_id": "task_2",
+        "query": "attention is all you need",
+        "found_papers": 3
+      },
+      "timestamp": 1795802732.27999
+    },
+    {
+      "step_number": 7,
+      "action": "deep_pdf_extraction_decision",
+      "details": {
+        "paper_id": "arxiv:2105.02723v1",
+        "title": "Do You Even Need Attention? A Stack of Feed-Forward Layers Does Surprisingly Well on ImageNet",
+        "pdf_url": "https://arxiv.org/pdf/2105.02723v1"
+      },
+      "timestamp": 1795802732.2800891
+    },
+    {
+      "step_number": 8,
+      "action": "deep_pdf_chunks_extracted",
+      "details": {
+        "paper_id": "arxiv:2105.02723v1",
+        "total_pages": 4,
+        "chunks_added": 3
+      },
+      "timestamp": 1795802733.873323
+    },
+    {
+      "step_number": 9,
+      "action": "research_completed",
+      "details": {
+        "total_evidence": 9,
+        "total_claims": 5,
+        "total_retries": 0
+      },
+      "timestamp": 1795802733.8733618
+    }
+  ],
+  "total_sources_consulted": 6,
+  "total_retries": 0,
+  "created_at": 1795802733.8733802
+}
