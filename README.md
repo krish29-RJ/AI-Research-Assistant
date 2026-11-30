@@ -1,144 +1,133 @@
-# AI Research Assistant - Research & Tool Integration
+# Autonomous AI Research Assistant
 
-**Owner: Ripunjay Roshan**  
-**Handover recipient: Shivansh Goel**
+An autonomous multi-stage research agent for academic paper retrieval, evidence verification, and structured report generation. Built for the Agentic AI Course Project (AI-IA).
 
-This folder contains the research and PDF extraction module for the team project.
-It searches arXiv and Crossref, retrieves publication metadata, downloads accessible
-PDFs, and extracts text into physical pages and citation-ready chunks. It runs
-locally on macOS and can be imported into a Python backend.
+## Team Members & Responsibilities
 
-## Start here
+| Stage | Owner | Responsibilities | Status |
+| :--- | :--- | :--- | :--- |
+| **1. Research & Tool Integration** | **Ripunjay Roshan** | arXiv & Crossref APIs, page-aware PDF extraction, failure handling | Completed |
+| **2. Agent Logic & Backend** | **Shivansh Goel** | Planning orchestrator, local Ollama client, autonomous retry loop, edge bridge | Completed |
+| **3. Analysis & Verification** | **Deekshith R** | Citation and evidence verification, contradiction detection, confidence scoring | Completed |
+| **4. UI & Report Generation** | **Pranav Singh** | Flutter UI, desktop interface, multi-format report exporter (MD/HTML/PDF) | Completed |
 
-Python 3.10 or newer is required. A development environment is already installed
-in `.venv` in this folder. To use it now:
+---
 
-```bash
-source .venv/bin/activate
-python examples/demo.py
-python -m pytest -q
+## Architecture Overview
+
+```
+User / UI Input
+      │
+      ▼
+Research Planner (core/planner.py)
+  ├── Decomposes topic into targeted subtasks
+  └── Selects tools based on execution mode
+      │
+      ▼
+Autonomous Agent Loop (core/agent.py)
+  ├── Tool Execution: arXiv & Crossref search (src/research_tools/)
+  ├── Deep PDF Text Extraction with page numbers
+  ├── Autonomous Self-Correction: Query reformulation & retry on failure
+  └── Mac Offline BM25 Indexer / Android On-Device Bridge
+      │
+      ▼
+Evidence & Claim Verification (core/verification.py)
+  ├── Resolves assertions against retrieved evidence excerpts
+  ├── Verifies citation page numbers and DOIs
+  └── Flags contradiction terms and adjusts confidence scores
+      │
+      ▼
+Report Generation & Interface (core/report_generator.py, ui/, flutter_ui/)
+  ├── Executive Summary & Key Findings
+  ├── Verified Claims Table (Verified / Conflicting / Insufficient)
+  └── Multi-Format Export: Markdown (.md), HTML (.html), PDF (.pdf)
 ```
 
-For a fresh checkout or another teammate's computer:
+---
+
+## Quick Start
+
+### 1. Prerequisites and Setup
+Python 3.10 or newer is required.
 
 ```bash
+# Set up virtual environment and install dependencies
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[dev]'
+pip install -e '.[dev]'
 ```
 
-For the exact dependency versions used during handover testing, first install
-`requirements-dev.lock`, then run `python -m pip install --no-deps -e .`.
-The lock records the development environment; other Python/platform versions may
-need the version ranges in `pyproject.toml` instead.
-
-## Run the tools
-
+### 2. Launch the Desktop User Interface
+Start the backend server:
 ```bash
-# Search both providers; maximum 3 results per provider, then remove duplicates.
-research-tools search "solar energy storage" --limit 3
-
-# Search one provider.
-research-tools search "machine learning" --source arxiv --limit 3
-research-tools search "machine learning" --source crossref --limit 3
-
-# Retrieve publication details for a DOI.
-research-tools doi "10.1038/nphys1170"
-
-# Extract a local PDF completely offline.
-research-tools --output data/extracted.json extract examples/sample.pdf
-
-# Download a publicly accessible PDF. This prints its saved path in JSON.
-research-tools download "https://arxiv.org/pdf/1706.03762"
-
-# Exercise real APIs and a real PDF; writes examples/outputs/live_*.json.
-python examples/demo.py --live
+python main.py --serve --port 8000
 ```
+Open `http://127.0.0.1:8000` in your web browser. The interface allows you to:
+- Select between **Online**, **Offline Mac**, **Android On-Device**, and **Hybrid** modes.
+- Enter research topics or upload local PDF documents.
+- Preview decomposed subtasks before running.
+- Inspect real-time execution traces, findings, and verified claims.
+- Download reports directly in Markdown, HTML, or PDF format.
 
-`python -m research_tools` is an alternative to `research-tools`.
-Place global options such as `--output` and `--email` **before** the subcommand.
-For Crossref's polite API pool, optionally set your actual contact email:
-
+### 3. Run Autonomous Research via CLI
 ```bash
-export CROSSREF_EMAIL="your-email@example.com"
-research-tools search "solar energy" --limit 2
+# Online research with automatic PDF extraction and export
+python main.py -q "Attention is all you need" -m online \
+  --export-md examples/outputs/attention_report.md \
+  --export-html examples/outputs/attention_report.html \
+  --export-pdf examples/outputs/attention_report.pdf
+
+# 100% Offline Mac research using a local PDF document
+python main.py -q "Solar energy" -m offline_mac --pdf examples/sample.pdf \
+  --export-pdf examples/outputs/solar_report.pdf
+
+# Android on-device edge simulation
+python main.py -q "Edge neural inference" -m android_device
 ```
 
-No API key or AI model is required. Online searches and downloads need internet.
-Local PDF extraction works without internet, Ollama, or an AI model.
-
-## Import into the backend
-
-```python
-from research_tools import ResearchClient
-
-with ResearchClient() as tools:
-    search = tools.search("solar energy storage", limit=3)
-    for paper in search.papers:
-        if paper.pdf_url:
-            extracted = tools.fetch_and_extract(paper)
-            if extracted.document:
-                for chunk in extracted.document.chunks:
-                    print(chunk.paper_id, chunk.page_number, chunk.text)
-            else:
-                print(extracted.to_dict()["errors"])
-
-    # Local/offline path: no HTTP request is made.
-    offline = tools.extract_pdf("examples/sample.pdf")
-    payload = offline.to_dict()  # Plain JSON-serializable dictionary.
+### 4. Run Automated Test Suite
+```bash
+pytest -v
 ```
+All 66 tests verify tool integrations, backend planning, autonomous retries, claim verification, and report generators.
 
-Check each result's `status`, `errors`, and `warnings`; a partial document may
-contain some unusable pages. Extracted passages are evidence candidates. The
-verification stage must still decide whether they support a claim.
+---
 
-## What is included
-
-| Requirement | Implementation |
-| --- | --- |
-| Connect arXiv and Crossref | `providers.py`: Atom search, REST search, DOI lookup |
-| Retrieve publication details | Consistent `Paper` records: title, authors, publication date, DOI, abstract, journal, source and PDF links where available |
-| Extract PDFs and page references | `pdf.py`: page text, physical page number, PDF page label, stable local IDs, SHA-256, overlapping chunks with character offsets |
-| Handle failed searches | Empty, partial, and error results; bounded retries; timeouts; provider errors |
-| Handle inaccessible PDFs | Missing links, HTTP failures, paywall/login HTML, file limits, corrupt/encrypted PDFs, blank/scanned pages |
-| Test research tools | Deterministic automated tests plus separately recorded live API/PDF checks |
-| Document handover | This README, `docs/HANDOVER.md`, `docs/API.md`, `docs/TESTING.md`, examples and JSON outputs |
-
-## Folder guide
+## Directory Structure
 
 ```text
-src/research_tools/       Importable module and CLI
-tests/                   Automated offline tests and provider fixtures
-examples/demo.py         Offline demo; optional live smoke check
-examples/sample.pdf      Clearly labeled synthetic two-page extraction sample
-examples/outputs/        Saved outputs for the handover
-docs/                    Integration contract, testing notes, handover checklist
-data/pdfs/               Downloaded papers (generated, ignored by Git)
+├── api/
+│   └── server.py              # FastAPI backend endpoints (CORS, research run, exports)
+├── core/
+│   ├── agent.py               # Autonomous research agent and retry loop
+│   ├── android_bridge.py      # Android edge prototype and MethodChannel contract
+│   ├── offline_analyzer.py    # Local PDF BM25 indexing with page references
+│   ├── ollama_client.py       # Local Ollama client with heuristic fallback
+│   ├── planner.py             # Query decomposition and subtask formulation
+│   ├── report_generator.py    # Multi-format report exporter (MD, HTML, PDF)
+│   ├── schemas.py             # Pydantic data models (ResearchReport, Claim, Evidence)
+│   └── verification.py        # Claim verification and contradiction detector
+├── flutter_ui/                # Cross-platform Flutter client codebase
+│   ├── lib/
+│   │   ├── main.dart
+│   │   ├── models/            # Dart representations of ResearchReport and Claims
+│   │   ├── screens/           # Home, Results, and Progress screens
+│   │   └── services/          # HTTP API client and Android MethodChannel
+│   └── pubspec.yaml
+├── ui/
+│   └── index.html             # Self-contained zero-dependency desktop web interface
+├── src/research_tools/        # arXiv, Crossref, and PDF text extraction tools
+├── tests/                     # 66 automated test cases
+└── docs/                      # Handover specifications and evaluation notes
 ```
 
-## Boundaries and limitations
+---
 
-- Crossref is a metadata service; not every paper has an abstract or direct PDF
-  link. A listed publisher PDF link may still be inaccessible.
-- Scanned PDFs are detected as having no extractable text; OCR is not included.
-  Blank pages can produce the same signal, so warnings do not claim certainty.
-- Extraction preserves page provenance, not the visual reading order of complex
-  columns, tables, formulas or figures. Check the original document when needed.
-- PDF page labels come from PDF metadata. Printed numbers in the page image are
-  not inferred; use the physical `page_number` as the reliable locator.
-- Requests are serialized within a process. arXiv requests have a 3.1-second
-  minimum interval; Crossref requests use a conservative 1-second interval.
-  If the backend uses multiple processes, coordinate arXiv access centrally.
-- Timeouts limit HTTP connection/read waits. PDF extraction itself has no hard
-  execution deadline; the backend can run it in a worker with a task deadline.
-- The next project stages add agent planning, local AI analysis, claim
-  verification, Flutter screens and final report generation.
+## Evaluation & Viva Preparation
 
-## Provider references
-
-- [Official arXiv API manual](https://github.com/arXiv/arxiv-docs/blob/develop/source/help/api/user-manual.md)
-- [Crossref REST API](https://www.crossref.org/documentation/retrieve-metadata/rest-api/)
-- [Crossref access and identification](https://www.crossref.org/documentation/retrieve-metadata/rest-api/access-and-authentication/)
-
-These are the provider documentation sources used for the integration. Search
-fixtures are explicitly synthetic; `live_*.json` files record actual API calls.
+- **Why an agent instead of a fixed script?**  
+  A script executes a predetermined pipeline. The autonomous agent evaluates intermediate tool results; if a search yields zero papers or encounters an HTTP error, it autonomously reformulates search terms and switches data providers up to the task retry bound.
+- **How are claims verified?**  
+  Synthesized assertions are cross-referenced with exact evidence passages. Physical page numbers on PDFs are validated, and excerpt text is analyzed for contradiction markers (`contradicts`, `fails to replicate`, `in contrast`). Unsubstantiated claims are marked as `insufficient`.
+- **How does offline mode work?**  
+  The offline macOS engine parses local PDFs directly into character-offset chunks and physical page numbers using `pypdf`, indexable via BM25 scoring with zero internet or cloud dependencies.

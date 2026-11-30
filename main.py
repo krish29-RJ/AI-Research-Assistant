@@ -13,6 +13,7 @@ import sys
 import uvicorn
 from core.schemas import ResearchMode
 from core.agent import AutonomousResearchAgent
+from core.report_generator import ReportGenerator
 from api.server import app
 
 
@@ -37,9 +38,9 @@ def run_cli(args):
     for idx, f in enumerate(report.findings, 1):
         print(f"  {idx}. {f}")
 
-    print(f"\n--- Verifiable Claims for Deekshith ({len(report.claims)}) ---")
+    print(f"\n--- Verified Claims ({len(report.claims)}) ---")
     for c in report.claims:
-        print(f"  [{c.claim_id}] (Confidence: {c.confidence}): {c.statement}")
+        print(f"  [{c.claim_id}] [{c.verification_status.upper()}] (Confidence: {int(c.confidence * 100)}%): {c.statement}")
         print(f"    Evidence IDs: {', '.join(c.evidence_ids)}")
 
     print(f"\n--- Evidence Pool ({len(report.evidence_pool)}) ---")
@@ -54,17 +55,34 @@ def run_cli(args):
     if args.output:
         with open(args.output, "w") as f:
             json.dump(report.model_dump(), f, indent=2)
-        print(f"\n[Saved full report to {args.output}]")
+        print(f"\n[Saved JSON report to {args.output}]")
+
+    if args.export_md:
+        with open(args.export_md, "w") as f:
+            f.write(ReportGenerator.to_markdown(report))
+        print(f"[Exported Markdown report to {args.export_md}]")
+
+    if args.export_html:
+        with open(args.export_html, "w") as f:
+            f.write(ReportGenerator.to_html(report))
+        print(f"[Exported HTML report to {args.export_html}]")
+
+    if args.export_pdf:
+        ReportGenerator.to_pdf(report, args.export_pdf)
+        print(f"[Exported PDF report to {args.export_pdf}]")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="AI Research Assistant - Agent Logic & Backend")
+    parser = argparse.ArgumentParser(description="AI Research Assistant - Autonomous Academic Agent")
     parser.add_argument("--query", "-q", type=str, help="Research query or topic")
     parser.add_argument("--mode", "-m", choices=["online", "offline_mac", "android_device", "hybrid"], default="online")
     parser.add_argument("--pdf", type=str, help="Path to local PDF for offline analysis")
     parser.add_argument("--no-deep-extract", action="store_true", help="Skip deep full-text PDF download and extraction")
     parser.add_argument("--output", "-o", type=str, help="Output JSON report path")
-    parser.add_argument("--serve", action="store_true", help="Start FastAPI server for Flutter desktop/mobile interface")
+    parser.add_argument("--export-md", type=str, help="Export formatted Markdown report path")
+    parser.add_argument("--export-html", type=str, help="Export formatted HTML report path")
+    parser.add_argument("--export-pdf", type=str, help="Export formatted PDF report path")
+    parser.add_argument("--serve", action="store_true", help="Start FastAPI server and desktop web UI")
     parser.add_argument("--port", type=int, default=8000, help="Server port (default: 8000)")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="Server host (default: 127.0.0.1)")
 

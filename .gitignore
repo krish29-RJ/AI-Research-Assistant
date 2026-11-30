@@ -7,5 +7,7 @@ __pycache__/
 .DS_Store
 data/pdfs/
 data/uploads/
+data/exports/
 build/
 dist/
+uv.lock

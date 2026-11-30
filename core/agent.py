@@ -30,6 +30,7 @@ from .ollama_client import OllamaClient
 from .planner import ResearchPlanner
 from .offline_analyzer import OfflinePDFAnalyzer
 from .android_bridge import AndroidOnDeviceBridge, AndroidInferenceRequest
+from .verification import ClaimVerifier
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,7 @@ class AutonomousResearchAgent:
         self.planner = ResearchPlanner(self.llm)
         self.offline_analyzer = OfflinePDFAnalyzer()
         self.android_bridge = AndroidOnDeviceBridge()
+        self.verifier = ClaimVerifier()
         self.execution_trace: List[ExecutionLog] = []
 
     def log_step(self, action: str, details: Dict[str, Any]):
@@ -66,7 +68,8 @@ class AutonomousResearchAgent:
         mode: ResearchMode = ResearchMode.ONLINE,
         local_pdf_path: Optional[str] = None,
         max_subtasks: int = 3,
-        auto_extract_top_pdf: bool = True
+        auto_extract_top_pdf: bool = True,
+        auto_verify: bool = True
     ) -> ResearchReport:
         """
         Main autonomous execution pipeline:
@@ -74,6 +77,7 @@ class AutonomousResearchAgent:
         2. Subtask dispatch with autonomous retry and fallback logic
         3. Deep PDF text extraction on key sources
         4. Structured claim synthesis & evidence linking
+        5. Verification of claims against evidence citations (Deekshith R)
         """
         self.execution_trace = []
         self.log_step("initiate_research", {"query": query, "mode": mode.value})
@@ -156,6 +160,9 @@ class AutonomousResearchAgent:
             total_sources_consulted=len(collected_papers) or len(evidence_pool),
             total_retries=total_retries
         )
+
+        if auto_verify:
+            report = self.verifier.verify_report(report)
 
         return report
 

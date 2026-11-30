@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Research Assistant - Desktop Interface</title>
+<style>
+  :root {
+    --primary: #1e3a8a;
+    --primary-hover: #172554;
+    --secondary: #475569;
+    --bg: #f8fafc;
+    --panel-bg: #ffffff;
+    --border: #e2e8f0;
+    --text-main: #0f172a;
+    --text-muted: #64748b;
+    --success-bg: #dcfce7;
+    --success-text: #166534;
+    --warn-bg: #fef3c7;
+    --warn-text: #92400e;
+    --danger-bg: #fee2e2;
+    --danger-text: #991b1b;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text-main);
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+
+  header {
+    background: #ffffff;
+    border-bottom: 1px solid var(--border);
+    padding: 0.85rem 2rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .brand-title {
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: var(--primary);
+  }
+
+  .brand-subtitle {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+  }
+
+  .status-badge {
+    font-size: 0.8rem;
+    padding: 0.3rem 0.65rem;
+    border-radius: 9999px;
+    background: #f1f5f9;
+    color: var(--secondary);
+    font-weight: 500;
+  }
+
+  .status-online { background: #dcfce7; color: #15803d; }
+
+  main {
+    flex: 1;
+    max-width: 1200px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 1.5rem 2rem;
+  }
+
+  .card {
+    background: var(--panel-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1.5rem;
+    margin-bottom: 1.5rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+
+  .form-row {
+    margin-bottom: 1.2rem;
+  }
+
+  label {
+    display: block;
+    font-weight: 600;
+    font-size: 0.88rem;
+    margin-bottom: 0.4rem;
+    color: var(--text-main);
+  }
+
+  input[type="text"], select {
+    width: 100%;
+    padding: 0.65rem 0.85rem;
+    font-size: 0.95rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #ffffff;
+    color: var(--text-main);
+  }
+
+  input[type="text"]:focus, select:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.15);
+  }
+
+  .mode-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+  }
+
+  .mode-card {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.75rem 1rem;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    background: #ffffff;
+  }
+
+  .mode-card:hover { border-color: #94a3b8; }
+  .mode-card.selected {
+    border-color: var(--primary);
+    background: #eff6ff;
+  }
+
+  .mode-card-title {
+    font-weight: 600;
+    font-size: 0.92rem;
+    color: var(--primary);
+  }
+
+  .mode-card-desc {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    margin-top: 0.2rem;
+  }
+
+  .button-group {
+    display: flex;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  button {
+    cursor: pointer;
+    font-size: 0.9rem;
+    font-weight: 600;
+    padding: 0.65rem 1.25rem;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    transition: background-color 0.15s ease;
+  }
+
+  .btn-primary {
+    background: var(--primary);
+    color: #ffffff;
+  }
+
+  .btn-primary:hover { background: var(--primary-hover); }
+
+  .btn-secondary {
+    background: #f1f5f9;
+    color: var(--secondary);
+    border-color: var(--border);
+  }
+
+  .btn-secondary:hover { background: #e2e8f0; }
+
+  .upload-area {
+    border: 2px dashed var(--border);
+    border-radius: 6px;
+    padding: 1.5rem;
+    text-align: center;
+    background: #f8fafc;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+
+  .upload-area:hover { border-color: var(--primary); }
+
+  .progress-panel {
+    display: none;
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1.25rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .subtask-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.6rem 0.8rem;
+    margin-bottom: 0.4rem;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 0.88rem;
+  }
+
+  .badge {
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.2rem 0.5rem;
+    border-radius: 4px;
+    text-transform: uppercase;
+  }
+
+  .badge-verified { background: var(--success-bg); color: var(--success-text); }
+  .badge-conflicting { background: var(--danger-bg); color: var(--danger-text); }
+  .badge-insufficient { background: var(--warn-bg); color: var(--warn-text); }
+  .badge-unverified { background: #f1f5f9; color: #475569; }
+
+  .results-section { display: none; }
+
+  .summary-box {
+    background: #eff6ff;
+    border-left: 4px solid var(--primary);
+    padding: 1rem 1.25rem;
+    border-radius: 0 4px 4px 0;
+    margin-bottom: 1.25rem;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 0.75rem;
+    font-size: 0.88rem;
+  }
+
+  th, td {
+    border: 1px solid var(--border);
+    padding: 0.65rem 0.75rem;
+    text-align: left;
+  }
+
+  th { background: #f8fafc; font-weight: 600; }
+
+  .evidence-box {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.9rem;
+    margin-bottom: 0.75rem;
+    background: #ffffff;
+  }
+
+  .evidence-title { font-weight: 600; font-size: 0.92rem; margin-bottom: 0.25rem; }
+  .evidence-meta { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem; }
+  .evidence-excerpt { font-size: 0.85rem; font-style: italic; background: #f8fafc; padding: 0.6rem; border-radius: 4px; }
+
+  .export-bar {
+    display: flex;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .spinner {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid rgba(255,255,255,0.3);
+    border-radius: 50%;
+    border-top-color: #fff;
+    animation: spin 1s ease-in-out infinite;
+    margin-right: 6px;
+    vertical-align: middle;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="brand-title">AI Research Assistant</div>
+    <div class="brand-subtitle">Autonomous Academic Paper Retrieval, Verification, and Reporting</div>
+  </div>
+  <div id="systemStatus" class="status-badge">Checking backend...</div>
+</header>
+
+<main>
+  <!-- Research Configuration Card -->
+  <div class="card">
+    <div class="form-row">
+      <label>Research Topic / Query</label>
+      <input type="text" id="queryInput" placeholder="e.g. Solar energy storage mechanisms or Attention is all you need" value="Solar energy storage">
+    </div>
+
+    <div class="form-row">
+      <label>Research Mode</label>
+      <div class="mode-grid">
+        <div class="mode-card selected" data-mode="online" onclick="selectMode('online')">
+          <div class="mode-card-title">Online Mode</div>
+          <div class="mode-card-desc">Searches arXiv & Crossref with automated PDF retrieval</div>
+        </div>
+        <div class="mode-card" data-mode="offline_mac" onclick="selectMode('offline_mac')">
+          <div class="mode-card-title">Offline Mac Mode</div>
+          <div class="mode-card-desc">Indexes local PDF files with exact physical page citations</div>
+        </div>
+        <div class="mode-card" data-mode="android_device" onclick="selectMode('android_device')">
+          <div class="mode-card-title">Android On-Device</div>
+          <div class="mode-card-desc">Lightweight edge inference simulation via MethodChannel</div>
+        </div>
+        <div class="mode-card" data-mode="hybrid" onclick="selectMode('hybrid')">
+          <div class="mode-card-title">Hybrid Mode</div>
+          <div class="mode-card-desc">Combines local documents with academic databases</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PDF Upload area (for offline Mac / hybrid) -->
+    <div id="pdfUploadSection" class="form-row" style="display: none;">
+      <label>Upload Research Document (PDF)</label>
+      <div class="upload-area" onclick="document.getElementById('pdfFileInput').click()">
+        <input type="file" id="pdfFileInput" accept=".pdf" style="display:none;" onchange="handleFileUpload(event)">
+        <div id="uploadStatusText">Click to select a local PDF file for offline indexing</div>
+      </div>
+      <input type="hidden" id="uploadedPdfPath" value="examples/sample.pdf">
+    </div>
+
+    <div class="button-group">
+      <button class="btn-primary" id="runBtn" onclick="runResearch()">Run Research</button>
+      <button class="btn-secondary" onclick="previewPlan()">Preview Plan</button>
+      <button class="btn-secondary" onclick="runAndroidDemo()">Android Hardware Specs</button>
+    </div>
+  </div>
+
+  <!-- Execution Progress Panel -->
+  <div id="progressPanel" class="progress-panel">
+    <h3 style="margin-top:0; font-size:1.05rem;">Execution Trace & Subtasks</h3>
+    <div id="subtaskList"></div>
+  </div>
+
+  <!-- Results Section -->
+  <div id="resultsCard" class="card results-section">
+    <div style="display: flex; justify-content: space-between; align-items: baseline;">
+      <h2 style="margin-top:0; font-size:1.3rem;">Research Findings & Verification</h2>
+      <span id="metricsLabel" style="font-size:0.85rem; color:var(--text-muted);"></span>
+    </div>
+
+    <h3>Executive Summary</h3>
+    <div id="executiveSummary" class="summary-box"></div>
+
+    <h3>Key Findings</h3>
+    <ol id="findingsList" style="padding-left: 1.25rem; font-size: 0.92rem;"></ol>
+
+    <h3>Claim Verification Table</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Claim ID</th>
+          <th>Assertion Statement</th>
+          <th>Status</th>
+          <th>Confidence</th>
+          <th>Evidence Citations</th>
+        </tr>
+      </thead>
+      <tbody id="claimsTableBody"></tbody>
+    </table>
+
+    <h3 style="margin-top: 1.5rem;">Evidence Pool</h3>
+    <div id="evidenceList"></div>
+
+    <div class="export-bar">
+      <button class="btn-secondary" onclick="exportReport('markdown')">Download Markdown (.md)</button>
+      <button class="btn-secondary" onclick="exportReport('html')">Download HTML (.html)</button>
+      <button class="btn-secondary" onclick="exportReport('pdf')">Download PDF (.pdf)</button>
+      <button class="btn-primary" onclick="window.print()">Print / Save as PDF</button>
+    </div>
+  </div>
+</main>
+
+<script>
+  let currentMode = "online";
+  let activeReport = null;
+
+  async function checkHealth() {
+    try {
+      const res = await fetch("/api/health");
+      if (res.ok) {
+        const data = await res.json();
+        const badge = document.getElementById("systemStatus");
+        badge.textContent = "Backend: Connected (Stage 1-4 Ready)";
+        badge.className = "status-badge status-online";
+      }
+    } catch (e) {
+      const badge = document.getElementById("systemStatus");
+      badge.textContent = "Backend: Offline";
+      badge.className = "status-badge";
+    }
+  }
+
+  function selectMode(mode) {
+    currentMode = mode;
+    document.querySelectorAll(".mode-card").forEach(el => {
+      el.classList.toggle("selected", el.getAttribute("data-mode") === mode);
+    });
+
+    const uploadSec = document.getElementById("pdfUploadSection");
+    if (mode === "offline_mac" || mode === "hybrid") {
+      uploadSec.style.display = "block";
+    } else {
+      uploadSec.style.display = "none";
+    }
+  }
+
+  async function handleFileUpload(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const formData = new FormData();
+    formData.append("file", file);
+    document.getElementById("uploadStatusText").textContent = `Uploading and indexing '${file.name}'...`;
+
+    try {
+      const res = await fetch("/api/research/upload-pdf", {
+        method: "POST",
+        body: formData
+      });
+      const data = await res.json();
+      if (res.ok) {
+        document.getElementById("uploadStatusText").textContent = `Indexed '${file.name}' (${data.details.total_pages} pages, ${data.details.total_chunks} citation chunks)`;
+        document.getElementById("uploadedPdfPath").value = data.file_path;
+      } else {
+        document.getElementById("uploadStatusText").textContent = `Upload failed: ${data.detail || "Error"}`;
+      }
+    } catch (e) {
+      document.getElementById("uploadStatusText").textContent = `Upload error: ${e.message}`;
+    }
+  }
+
+  async function previewPlan() {
+    const query = document.getElementById("queryInput").value.trim();
+    if (!query) return alert("Please enter a research topic.");
+
+    const panel = document.getElementById("progressPanel");
+    const list = document.getElementById("subtaskList");
+    panel.style.display = "block";
+    list.innerHTML = "<p>Formulating research plan...</p>";
+
+    try {
+      const res = await fetch("/api/research/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          query: query,
+          mode: currentMode,
+          local_pdf_path: document.getElementById("uploadedPdfPath").value
+        })
+      });
+      const tasks = await res.json();
+      list.innerHTML = tasks.map((t, idx) => `
+        <div class="subtask-item">
+          <div><strong>Subtask ${idx + 1}:</strong> ${t.goal} (<code>${t.tool_name}</code>)</div>
+          <span class="badge" style="background:#e2e8f0; color:#334155;">PLANNED</span>
+        </div>
+      `).join("");
+    } catch (e) {
+      list.innerHTML = `<p style="color:red">Failed to generate plan: ${e.message}</p>`;
+    }
+  }
+
+  async function runResearch() {
+    const query = document.getElementById("queryInput").value.trim();
+    if (!query) return alert("Please enter a research topic.");
+
+    const runBtn = document.getElementById("runBtn");
+    runBtn.disabled = true;
+    runBtn.innerHTML = '<span class="spinner"></span> Running Agent...';
+
+    const panel = document.getElementById("progressPanel");
+    const list = document.getElementById("subtaskList");
+    panel.style.display = "block";
+    list.innerHTML = `
+      <div class="subtask-item">
+        <div>Decomposing query and planning subtasks...</div>
+        <span class="badge" style="background:#fef3c7; color:#92400e;">RUNNING</span>
+      </div>
+    `;
+
+    try {
+      const res = await fetch("/api/research/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          query: query,
+          mode: currentMode,
+          local_pdf_path: document.getElementById("uploadedPdfPath").value,
+          max_subtasks: 3,
+          auto_extract_top_pdf: true
+        })
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.detail || "Server returned error");
+      }
+
+      const report = await res.json();
+      activeReport = report;
+      renderReport(report);
+    } catch (e) {
+      alert(`Research execution error: ${e.message}`);
+    } finally {
+      runBtn.disabled = false;
+      runBtn.textContent = "Run Research";
+    }
+  }
+
+  function renderReport(report) {
+    document.getElementById("resultsCard").style.display = "block";
+    document.getElementById("metricsLabel").textContent =
+      `Sources Consulted: ${report.total_sources_consulted} | Retries: ${report.total_retries}`;
+
+    document.getElementById("executiveSummary").textContent = report.executive_summary;
+
+    const findingsList = document.getElementById("findingsList");
+    findingsList.innerHTML = report.findings.map(f => `<li>${f}</li>`).join("");
+
+    const claimsTableBody = document.getElementById("claimsTableBody");
+    claimsTableBody.innerHTML = report.claims.map(c => {
+      let badgeClass = "badge-unverified";
+      if (c.verification_status === "verified") badgeClass = "badge-verified";
+      else if (c.verification_status === "conflicting") badgeClass = "badge-conflicting";
+      else if (c.verification_status === "insufficient") badgeClass = "badge-insufficient";
+
+      const refs = c.evidence_ids.length ? c.evidence_ids.map(id => `<code>${id}</code>`).join(", ") : "None";
+      return `
+        <tr>
+          <td><code>${c.claim_id}</code></td>
+          <td>${c.statement}</td>
+          <td><span class="badge ${badgeClass}">${c.verification_status}</span></td>
+          <td>${Math.round(c.confidence * 100)}%</td>
+          <td>${refs}</td>
+        </tr>
+      `;
+    }).join("");
+
+    const evidenceList = document.getElementById("evidenceList");
+    evidenceList.innerHTML = report.evidence_pool.map(ev => {
+      const pageTag = ev.page_number ? `<span style="background:#e0e7ff; color:#3730a3; padding:2px 6px; border-radius:4px; font-size:0.75rem; font-weight:600;">Page ${ev.page_number}</span>` : "";
+      const doi = ev.doi ? `<a href="https://doi.org/${ev.doi}" target="_blank">DOI: ${ev.doi}</a>` : "";
+      const url = ev.url ? `<a href="${ev.url}" target="_blank">PDF Link</a>` : "";
+      const meta = [doi, url].filter(Boolean).join(" | ");
+
+      return `
+        <div class="evidence-box">
+          <div class="evidence-title"><span style="color:var(--primary)">[${ev.id}]</span> ${ev.source_title} ${pageTag}</div>
+          <div class="evidence-meta">Source: ${ev.source_type} &bull; ${ev.citation} ${meta ? `&bull; ${meta}` : ""}</div>
+          <div class="evidence-excerpt">"${ev.excerpt}"</div>
+        </div>
+      `;
+    }).join("");
+
+    // Render execution trace
+    const subtaskList = document.getElementById("subtaskList");
+    subtaskList.innerHTML = report.execution_trace.map(step => `
+      <div class="subtask-item">
+        <div><strong>Step ${step.step_number}:</strong> ${step.action}</div>
+        <span class="badge" style="background:#dcfce7; color:#15803d;">COMPLETED</span>
+      </div>
+    `).join("");
+  }
+
+  async function exportReport(format) {
+    if (!activeReport) return alert("Please run research first.");
+
+    try {
+      const res = await fetch("/api/research/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          report: activeReport,
+          format: format
+        })
+      });
+
+      if (!res.ok) throw new Error("Export failed");
+
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `research_report_${activeReport.mode}.${format === "markdown" ? "md" : format}`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      a.remove();
+    } catch (e) {
+      alert(`Export error: ${e.message}`);
+    }
+  }
+
+  async function runAndroidDemo() {
+    try {
+      const res = await fetch("/api/android/device");
+      const data = await res.json();
+      alert(`Android Bridge Hardware:\nDevice: ${data.hardware.device_model}\nNPU: ${data.hardware.chipset}\nQuantized Model: ${data.hardware.supported_models[0]}\nMethodChannel Contract: ${data.flutter_method_channel_example.channel}`);
+    } catch (e) {
+      alert(`Error: ${e.message}`);
+    }
+  }
+
+  checkHealth();
+</script>
+
+</body>
+</html>
