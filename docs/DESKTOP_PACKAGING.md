@@ -40,6 +40,7 @@ In a macOS `.app`, the sidecar folder is placed at `Contents/Resources/backend`.
 - Per-OS/architecture runtime archive names and SHA-256 digests: `packaging/python-runtime.json`
 - Flutter: `3.50.1` stable
 - Python runtime dependencies: `pyproject.toml`
+- CI build-host Python: latest available patch in the Python 3.13 series (`actions/setup-python` uses the `3.13` semver selector). This interpreter runs tests and PyInstaller only; the distributable still downloads and verifies the separately pinned CPython `3.13.18` archive for each target OS/architecture.
 
 The build script downloads the platform-matched standalone Python archive from the official `astral-sh/python-build-standalone` release, validates its SHA-256 digest before extraction, and verifies that its Python and pip commands run. It safely extracts archive members and materializes only internal symlinks as files/directories; it rejects traversal and links that escape the archive root.
 
