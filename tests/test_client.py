@@ -82,3 +82,29 @@ def test_cli_offline_and_error(sample_pdf, tmp_path, capsys):
     assert json.loads(output.read_text())["document"]["page_count"] == 2
     assert main(["extract", str(tmp_path / "missing.pdf")]) == 1
     assert json.loads(capsys.readouterr().out)["errors"][0]["code"] == "file_not_found"
+
+
+def test_web_result_is_not_merged_with_same_title_academic_record(client):
+    academic = paper("arxiv", doi=None)
+    web = Paper(
+        "web:123", academic.title, [], "2026", "web",
+        "https://example.org/the-same-title",
+        abstract="A general web page describing the test paper topic.",
+    )
+    client.providers["arxiv"].search = Mock(return_value=[academic])
+    client.providers["web"].search = Mock(return_value=[web])
+    result = client.search("test", sources=("arxiv", "web"))
+    assert result.status == "ok"
+    assert len(result.papers) == 2
+    assert {item.source for item in result.papers} == {"arxiv", "web"}
+
+
+def test_default_general_web_provider_is_local_searxng():
+    from research_tools.client import ResearchClient
+    from research_tools.providers import SearXNGProvider
+
+    with ResearchClient(searxng_base_url="http://127.0.0.1:18888") as client:
+        provider = client.providers["web"]
+        assert isinstance(provider, SearXNGProvider)
+        assert provider.base_url == "http://127.0.0.1:18888"
+        assert provider.is_configured() is True

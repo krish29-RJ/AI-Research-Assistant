@@ -23,6 +23,7 @@ class Paper:
     abstract: str | None = None
     pdf_url: str | None = None
     journal: str | None = None
+    item_type: str | None = None
 
 
 @dataclass

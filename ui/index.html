@@ -34,9 +34,13 @@
   }
 
   header {
-    background: #ffffff;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: rgba(255,255,255,0.96);
+    backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--border);
-    padding: 0.85rem 2rem;
+    padding: 0.9rem 2rem;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -66,19 +70,61 @@
 
   main {
     flex: 1;
-    max-width: 1200px;
+    max-width: 1180px;
     width: 100%;
     margin: 0 auto;
-    padding: 1.5rem 2rem;
+    padding: 1.8rem 2rem 3rem;
+  }
+
+  .workspace-intro {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 1.5rem;
+    margin: 0.1rem 0 1.35rem;
+  }
+  .workspace-eyebrow {
+    margin: 0 0 0.35rem;
+    color: var(--primary);
+    font-size: 0.72rem;
+    font-weight: 750;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .workspace-intro h1 {
+    margin: 0;
+    font-size: clamp(1.55rem, 3vw, 2rem);
+    line-height: 1.2;
+    letter-spacing: -0.035em;
+  }
+  .workspace-intro p {
+    margin: 0.5rem 0 0;
+    max-width: 650px;
+    color: var(--text-muted);
+    font-size: 0.92rem;
+    line-height: 1.5;
+  }
+  .privacy-chip {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    border: 1px solid #bbf7d0;
+    background: #f0fdf4;
+    color: #166534;
+    border-radius: 999px;
+    padding: 0.48rem 0.75rem;
+    font-size: 0.76rem;
+    font-weight: 650;
   }
 
   .card {
     background: var(--panel-bg);
     border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 1.5rem;
-    margin-bottom: 1.5rem;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    border-radius: 13px;
+    padding: 1.55rem;
+    margin-bottom: 1.25rem;
+    box-shadow: 0 3px 12px rgba(15,23,42,0.035);
   }
 
   .form-row {
@@ -118,8 +164,9 @@
 
   .mode-card {
     border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 0.75rem 1rem;
+    border-radius: 10px;
+    padding: 0.95rem 1rem;
+    min-height: 88px;
     cursor: pointer;
     transition: all 0.15s ease;
     background: #ffffff;
@@ -129,6 +176,11 @@
   .mode-card.selected {
     border-color: var(--primary);
     background: #eff6ff;
+    box-shadow: inset 0 0 0 1px var(--primary), 0 3px 10px rgba(30,58,138,0.07);
+  }
+  .mode-card:focus-visible, button:focus-visible {
+    outline: 3px solid rgba(37,99,235,0.28);
+    outline-offset: 2px;
   }
 
   .mode-card-title {
@@ -155,9 +207,9 @@
     font-size: 0.9rem;
     font-weight: 600;
     padding: 0.65rem 1.25rem;
-    border-radius: 6px;
+    border-radius: 8px;
     border: 1px solid transparent;
-    transition: background-color 0.15s ease;
+    transition: background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
   }
 
   .btn-primary {
@@ -165,7 +217,8 @@
     color: #ffffff;
   }
 
-  .btn-primary:hover { background: var(--primary-hover); }
+  .btn-primary:hover { background: var(--primary-hover); box-shadow: 0 3px 8px rgba(30,58,138,0.18); }
+  button:active { transform: translateY(1px); }
 
   .btn-secondary {
     background: #f1f5f9;
@@ -222,6 +275,10 @@
   .badge-unverified { background: #f1f5f9; color: #475569; }
 
   .results-section { display: none; }
+  .results-section h3 { margin-top: 1.7rem; }
+  .results-section table { display: block; overflow-x: auto; }
+  .results-section td, .results-section th { min-width: 130px; }
+  .results-section td:first-child, .results-section th:first-child { min-width: 260px; }
 
   .summary-box {
     background: #eff6ff;
@@ -255,15 +312,95 @@
   }
 
   .evidence-title { font-weight: 600; font-size: 0.92rem; margin-bottom: 0.25rem; }
+  .source-number { color: var(--primary); font-weight: 700; margin-right: 0.35rem; }
+  .page-tag { background: #e0e7ff; color: #3730a3; padding: 2px 6px; border-radius: 4px; font-size: 0.75rem; font-weight: 600; }
   .evidence-meta { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem; }
   .evidence-excerpt { font-size: 0.85rem; font-style: italic; background: #f8fafc; padding: 0.6rem; border-radius: 4px; }
 
   .export-bar {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.75rem;
     margin-top: 1.5rem;
     padding-top: 1rem;
     border-top: 1px solid var(--border);
+  }
+
+  .history-toolbar {
+    display: flex;
+    gap: 0.65rem;
+    align-items: center;
+    margin: 0.75rem 0 1rem;
+  }
+  .history-toolbar input {
+    flex: 1;
+    min-width: 180px;
+    padding: 0.65rem 0.85rem;
+    font-size: 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .history-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.85rem 0;
+    border-top: 1px solid var(--border);
+  }
+  .history-item:first-child { border-top: 0; }
+  .history-item-title { font-weight: 600; overflow-wrap: anywhere; }
+  .history-item-meta { color: var(--text-muted); font-size: 0.8rem; margin-top: 0.2rem; }
+  .history-item-actions { display: flex; gap: 0.5rem; flex-shrink: 0; }
+  .history-empty { color: var(--text-muted); font-size: 0.9rem; }
+  .component-status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin: 0.75rem 0;
+  }
+  .component-status-pill {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 9999px;
+    padding: 0.25rem 0.65rem;
+    font-size: 0.78rem;
+    font-weight: 650;
+    background: #f1f5f9;
+    color: #475569;
+  }
+  .component-status-pill.ready { background: #dcfce7; color: #166534; }
+  .component-status-pill.warning { background: #fef3c7; color: #92400e; }
+  .component-status-pill.error { background: #fee2e2; color: #991b1b; }
+  .component-progress-track {
+    width: 100%;
+    height: 9px;
+    overflow: hidden;
+    border-radius: 9999px;
+    background: #e2e8f0;
+    margin: 0.5rem 0;
+  }
+  .component-progress-fill {
+    height: 100%;
+    width: 0;
+    border-radius: inherit;
+    background: var(--primary);
+    transition: width 0.2s ease;
+  }
+  .component-note { color: var(--text-muted); font-size: 0.8rem; margin-top: 0.75rem; }
+  @media (max-width: 760px) {
+    header { padding: 0.8rem 1rem; align-items: flex-start; gap: 0.7rem; flex-direction: column; }
+    main { padding: 1rem 0.85rem 2rem; }
+    .workspace-intro { align-items: flex-start; flex-direction: column; gap: 0.8rem; }
+    .card { padding: 1.1rem; border-radius: 11px; }
+    .mode-grid { grid-template-columns: 1fr; }
+    .mode-card { min-height: 0; }
+    .history-toolbar, .history-item { align-items: stretch; flex-direction: column; }
+    .history-item-actions { justify-content: flex-start; }
+    .export-bar { flex-direction: column; }
+    .export-bar button { width: 100%; }
   }
 
   .spinner {
@@ -292,11 +429,20 @@
 </header>
 
 <main>
+  <section class="workspace-intro" aria-label="Research workspace introduction">
+    <div>
+      <div class="workspace-eyebrow">Local-first research workspace</div>
+      <h1>Turn a research question into evidence.</h1>
+      <p>Search public websites and academic literature, analyze your own PDFs, and build a source-linked report with your local AI model.</p>
+    </div>
+    <div class="privacy-chip"><span aria-hidden="true">●</span> Private PDFs stay on this device</div>
+  </section>
+
   <!-- Research Configuration Card -->
   <div class="card">
     <div class="form-row">
       <label>Research Topic / Query</label>
-      <input type="text" id="queryInput" placeholder="e.g. Solar energy storage mechanisms or Attention is all you need" value="Solar energy storage">
+      <input type="text" id="queryInput" placeholder="Enter a research question or topic..." value="">
     </div>
 
     <div class="form-row">
@@ -304,15 +450,11 @@
       <div class="mode-grid">
         <div class="mode-card selected" data-mode="online" onclick="selectMode('online')">
           <div class="mode-card-title">Online Mode</div>
-          <div class="mode-card-desc">Searches arXiv & Crossref with automated PDF retrieval</div>
+          <div class="mode-card-desc">Searches general websites through local SearXNG plus arXiv & Crossref (internet required for external search)</div>
         </div>
         <div class="mode-card" data-mode="offline_mac" onclick="selectMode('offline_mac')">
-          <div class="mode-card-title">Offline Mac Mode</div>
-          <div class="mode-card-desc">Indexes local PDF files with exact physical page citations</div>
-        </div>
-        <div class="mode-card" data-mode="android_device" onclick="selectMode('android_device')">
-          <div class="mode-card-title">Android On-Device</div>
-          <div class="mode-card-desc">Lightweight edge inference simulation via MethodChannel</div>
+          <div class="mode-card-title">Offline Mode</div>
+          <div class="mode-card-desc">Uses PDFs stored on this device with page-specific citations</div>
         </div>
         <div class="mode-card" data-mode="hybrid" onclick="selectMode('hybrid')">
           <div class="mode-card-title">Hybrid Mode</div>
@@ -321,21 +463,61 @@
       </div>
     </div>
 
-    <!-- PDF Upload area (for offline Mac / hybrid) -->
+    <!-- PDF Upload area (for Offline / Hybrid research) -->
     <div id="pdfUploadSection" class="form-row" style="display: none;">
       <label>Upload Research Document (PDF)</label>
       <div class="upload-area" onclick="document.getElementById('pdfFileInput').click()">
         <input type="file" id="pdfFileInput" accept=".pdf" style="display:none;" onchange="handleFileUpload(event)">
         <div id="uploadStatusText">Click to select a local PDF file for offline indexing</div>
       </div>
-      <input type="hidden" id="uploadedPdfPath" value="examples/sample.pdf">
+      <input type="hidden" id="uploadedPdfPath" value="">
     </div>
 
     <div class="button-group">
       <button class="btn-primary" id="runBtn" onclick="runResearch()">Run Research</button>
       <button class="btn-secondary" onclick="previewPlan()">Preview Plan</button>
-      <button class="btn-secondary" onclick="runAndroidDemo()">Android Hardware Specs</button>
     </div>
+  </div>
+
+  <!-- Local general-web search engine manager -->
+  <div class="card" id="searxngCard">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap;">
+      <h2 style="margin:0; font-size:1.15rem;">Local web search engine</h2>
+      <span id="searxngStatusBadge" class="component-status-pill">Checking status…</span>
+    </div>
+    <p id="searxngDescription" class="history-empty" style="margin-top:0.75rem;">
+      Online Mode uses this device's local SearXNG service for general web search, alongside arXiv and Crossref.
+    </p>
+    <p id="searxngStatusText" role="status" aria-live="polite" class="history-empty">Checking the local SearXNG installation…</p>
+    <div id="searxngProgressSection" hidden>
+      <div class="component-progress-track" role="progressbar" aria-label="SearXNG installation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="searxngProgressTrack">
+        <div id="searxngProgressFill" class="component-progress-fill"></div>
+      </div>
+      <div id="searxngProgressLabel" class="history-empty"></div>
+    </div>
+    <div class="button-group" style="margin-top:1rem;">
+      <button class="btn-primary" id="searxngActionBtn" type="button" onclick="manageSearxng()" disabled>Checking…</button>
+      <button class="btn-secondary" id="searxngRefreshBtn" type="button" onclick="refreshSearxngStatus()">Refresh status</button>
+    </div>
+    <p id="searxngNote" class="component-note">
+      Installation downloads a pinned SearXNG source release and dependencies into this user's local application-data folder. Search queries are sent to external search engines; private PDFs and research history are not uploaded to SearXNG.
+    </p>
+    <p id="searxngError" role="alert" style="display:none; color:var(--danger-text); font-size:0.85rem;"></p>
+  </div>
+
+  <!-- Persisted local research history -->
+  <div class="card" id="historyCard">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:1rem;">
+      <h2 style="margin:0; font-size:1.15rem;">Research History</h2>
+      <span style="font-size:0.78rem; color:var(--text-muted);">Saved on this device</span>
+    </div>
+    <div class="history-toolbar">
+      <input id="historySearch" type="text" placeholder="Search previous research topics..." aria-label="Search research history">
+      <button class="btn-secondary" id="historySearchBtn" type="button">Search</button>
+      <button class="btn-secondary" id="historyRefreshBtn" type="button">Refresh</button>
+    </div>
+    <div id="historyStatus" class="history-empty" role="status">Loading saved research...</div>
+    <div id="historyList"></div>
   </div>
 
   <!-- Execution Progress Panel -->
@@ -351,21 +533,21 @@
       <span id="metricsLabel" style="font-size:0.85rem; color:var(--text-muted);"></span>
     </div>
 
+    <p id="researchTopicLabel" class="history-empty"></p>
     <h3>Executive Summary</h3>
     <div id="executiveSummary" class="summary-box"></div>
 
     <h3>Key Findings</h3>
     <ol id="findingsList" style="padding-left: 1.25rem; font-size: 0.92rem;"></ol>
 
-    <h3>Claim Verification Table</h3>
+    <h3>Claim Assessment</h3>
+    <p class="history-empty">These checks compare claims with their cited passages using deterministic heuristics. They do not establish scientific truth, clinical validity or peer review.</p>
     <table>
       <thead>
         <tr>
-          <th>Claim ID</th>
-          <th>Assertion Statement</th>
-          <th>Status</th>
-          <th>Confidence</th>
-          <th>Evidence Citations</th>
+          <th>Claim</th>
+          <th>Assessment</th>
+          <th>Supporting sources</th>
         </tr>
       </thead>
       <tbody id="claimsTableBody"></tbody>
@@ -386,6 +568,275 @@
 <script>
   let currentMode = "online";
   let activeReport = null;
+  let pdfUploadVersion = 0;
+  let searxngRuntime = null;
+  let searxngPollTimer = null;
+  let searxngActionBusy = false;
+  let searxngRefreshBusy = false;
+
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, character => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[character]);
+  }
+
+  function safeHttpUrl(value) {
+    try {
+      const parsed = new URL(String(value));
+      return ["http:", "https:"].includes(parsed.protocol) ? escapeHtml(parsed.href) : "";
+    } catch (_) {
+      return "";
+    }
+  }
+
+  async function loadResearchHistory() {
+    const status = document.getElementById("historyStatus");
+    const list = document.getElementById("historyList");
+    const query = document.getElementById("historySearch").value.trim();
+    status.textContent = "Loading saved research...";
+    list.innerHTML = "";
+    try {
+      const url = `/api/research/history?limit=50&query=${encodeURIComponent(query)}`;
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("Could not load research history.");
+      const items = await response.json();
+      if (!items.length) {
+        status.textContent = query ? "No saved research matches that search." : "No saved research yet. Completed research runs will appear here.";
+        return;
+      }
+      status.textContent = `${items.length} saved research run(s).`;
+      list.innerHTML = items.map(item => {
+        const date = new Date(Number(item.created_at) * 1000).toLocaleString();
+        return `
+          <div class="history-item" data-history-id="${escapeHtml(item.id)}">
+            <div>
+              <div class="history-item-title">${escapeHtml(item.query)}</div>
+              <div class="history-item-meta">${escapeHtml(item.mode)} · ${escapeHtml(item.status)} · ${escapeHtml(date)}</div>
+            </div>
+            <div class="history-item-actions">
+              <button class="btn-secondary" type="button" data-history-action="open">Open</button>
+              <button class="btn-secondary" type="button" data-history-action="delete" aria-label="Delete saved research">Delete</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    } catch (error) {
+      status.textContent = `History unavailable: ${error.message}`;
+    }
+  }
+
+  async function openResearchHistory(reportId) {
+    const status = document.getElementById("historyStatus");
+    status.textContent = "Opening saved report...";
+    try {
+      const response = await fetch(`/api/research/history/${encodeURIComponent(reportId)}`);
+      if (!response.ok) throw new Error("Saved report could not be opened.");
+      const report = await response.json();
+      activeReport = report;
+      document.getElementById("queryInput").value = report.query;
+      if (["online", "offline_mac", "hybrid"].includes(report.mode)) selectMode(report.mode);
+      renderReport(report);
+      document.getElementById("resultsCard").scrollIntoView({ behavior: "smooth", block: "start" });
+      status.textContent = "Opened a saved report. You can export it again below.";
+    } catch (error) {
+      status.textContent = `Could not open report: ${error.message}`;
+    }
+  }
+
+  async function deleteResearchHistory(reportId) {
+    if (!window.confirm("Delete this saved research report? This cannot be undone.")) return;
+    const status = document.getElementById("historyStatus");
+    try {
+      const response = await fetch(`/api/research/history/${encodeURIComponent(reportId)}`, { method: "DELETE" });
+      if (!response.ok) throw new Error("Saved report could not be deleted.");
+      await loadResearchHistory();
+    } catch (error) {
+      status.textContent = `Could not delete report: ${error.message}`;
+    }
+  }
+
+  function searxngInstallIsActive(status) {
+    const installState = status?.installation_state?.state;
+    return ["preparing", "downloading", "extracting", "creating_environment", "installing_dependencies", "configuring"].includes(installState);
+  }
+
+  function scheduleSearxngPoll() {
+    if (searxngPollTimer !== null) {
+      window.clearTimeout(searxngPollTimer);
+      searxngPollTimer = null;
+    }
+    if (!searxngInstallIsActive(searxngRuntime)) return;
+    searxngPollTimer = window.setTimeout(async () => {
+      searxngPollTimer = null;
+      await refreshSearxngStatus({ silent: true });
+    }, 1500);
+  }
+
+  function renderSearxngStatus(status) {
+    searxngRuntime = status;
+    const badge = document.getElementById("searxngStatusBadge");
+    const message = document.getElementById("searxngStatusText");
+    const button = document.getElementById("searxngActionBtn");
+    const progressSection = document.getElementById("searxngProgressSection");
+    const progressFill = document.getElementById("searxngProgressFill");
+    const progressTrack = document.getElementById("searxngProgressTrack");
+    const progressLabel = document.getElementById("searxngProgressLabel");
+    const errorText = document.getElementById("searxngError");
+    const install = status.installation_state || null;
+    const installActive = searxngInstallIsActive(status);
+    const installFailed = install?.state === "failed";
+    const percent = Number.isFinite(Number(install?.progress_percent))
+      ? Math.max(0, Math.min(100, Number(install.progress_percent))) : 0;
+
+    let label = "Unavailable";
+    let tone = "warning";
+    if (status.api_online === true) {
+      label = "Running";
+      tone = "ready";
+      const version = status.version ? ` · ${status.version}` : "";
+      const endpoint = status.base_url ? ` · ${status.base_url}` : "";
+      message.textContent = `Local general web search is ready${version}${endpoint}.`;
+      document.getElementById("searxngDescription").textContent = "Online Mode uses this device's local SearXNG service for general web search, alongside arXiv and Crossref.";
+      document.getElementById("searxngNote").textContent = "SearXNG runs locally on this device. Search queries are sent to external search engines; uploaded PDFs and research history are not sent to SearXNG.";
+    } else if (installActive) {
+      label = "Installing";
+      tone = "warning";
+      message.textContent = install?.stage || "Installing SearXNG and its local dependencies…";
+    } else if (installFailed) {
+      label = "Installation failed";
+      tone = "error";
+      message.textContent = install.error || "SearXNG installation failed. Review the local installation log before retrying.";
+      document.getElementById("searxngNote").textContent = "Installation failed. Existing local data was preserved; review the error before retrying.";
+    } else if (status.state === "installation_required") {
+      label = "Not installed";
+      tone = "warning";
+      message.textContent = "SearXNG is not installed on this computer. Approve the local installation to enable general web search.";
+      document.getElementById("searxngDescription").textContent = "Install the local search component once to enable general web results. arXiv and Crossref work independently.";
+      document.getElementById("searxngNote").textContent = "Installation downloads a pinned source release and dependencies into this user's local application-data folder. It requires internet access for setup and does not require Docker or administrator access.";
+    } else if (status.state === "installed_not_running") {
+      label = "Installed · Stopped";
+      tone = "warning";
+      message.textContent = `SearXNG ${status.version || ""} is installed locally but stopped. Start it to enable general web search.`;
+      document.getElementById("searxngDescription").textContent = "SearXNG is installed on this device. Start the local service to enable general web search.";
+      document.getElementById("searxngNote").textContent = "The service listens only on the local computer. Search queries are sent to external search engines; uploaded PDFs and research history are not sent to SearXNG.";
+    } else if (status.state === "runtime_incomplete" || status.source_present === true) {
+      label = "Needs inspection";
+      tone = "error";
+      message.textContent = "A partial SearXNG installation was detected. Existing component files were preserved; inspect local logs before attempting repair.";
+    } else {
+      message.textContent = status.message || "Could not determine the local SearXNG status.";
+    }
+
+    badge.textContent = label;
+    badge.className = `component-status-pill ${tone}`;
+    errorText.style.display = installFailed ? "block" : "none";
+    errorText.textContent = installFailed ? (install.error || "Installation failed.") : "";
+
+    if (install && installActive) {
+      progressSection.hidden = false;
+      progressFill.style.width = `${percent}%`;
+      progressTrack.setAttribute("aria-valuenow", String(percent));
+      progressLabel.textContent = `${install.stage || install.state || "Installation"} · ${percent}%`;
+    } else {
+      progressSection.hidden = true;
+      progressFill.style.width = "0%";
+      progressTrack.setAttribute("aria-valuenow", "0");
+      progressLabel.textContent = "";
+    }
+
+    button.disabled = searxngActionBusy || installActive || (status.source_present === true && status.installed !== true);
+    button.dataset.action = "";
+    if (searxngActionBusy) {
+      button.textContent = "Working…";
+    } else if (installActive) {
+      button.textContent = "Installing SearXNG…";
+    } else if (status.api_online === true) {
+      if (status.can_stop === true) {
+        button.dataset.action = "stop";
+        button.textContent = "Stop SearXNG started by this app";
+      } else {
+        button.textContent = "Using existing local SearXNG";
+      }
+    } else if (status.installed === true) {
+      button.dataset.action = "start";
+      button.textContent = "Start local SearXNG";
+    } else if (status.source_present === true) {
+      button.textContent = "Installation needs inspection";
+    } else {
+      button.dataset.action = "install";
+      button.textContent = "Install SearXNG locally";
+    }
+    scheduleSearxngPoll();
+  }
+
+  async function refreshSearxngStatus({ silent = false } = {}) {
+    if (searxngRefreshBusy) return;
+    searxngRefreshBusy = true;
+    const refreshButton = document.getElementById("searxngRefreshBtn");
+    if (refreshButton) refreshButton.disabled = true;
+    try {
+      const response = await fetch("/api/runtime/searxng");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not inspect local SearXNG.");
+      renderSearxngStatus(data);
+    } catch (error) {
+      const message = document.getElementById("searxngStatusText");
+      const errorText = document.getElementById("searxngError");
+      message.textContent = "Could not read the local SearXNG status.";
+      errorText.textContent = error.message;
+      errorText.style.display = "block";
+      const badge = document.getElementById("searxngStatusBadge");
+      badge.textContent = "Status unavailable";
+      badge.className = "component-status-pill error";
+      const button = document.getElementById("searxngActionBtn");
+      button.disabled = true;
+      button.textContent = "SearXNG status unavailable";
+    } finally {
+      searxngRefreshBusy = false;
+      if (refreshButton) refreshButton.disabled = false;
+    }
+  }
+
+  async function manageSearxng() {
+    if (searxngActionBusy) return;
+    const button = document.getElementById("searxngActionBtn");
+    const action = button.dataset.action;
+    if (!action) return;
+
+    if (action === "install") {
+      const confirmed = window.confirm(
+        "Install local SearXNG?\n\nThis downloads a pinned SearXNG source revision and its Python dependencies into this user's application-data folder. It creates a private Python environment and local settings.\n\nIt does not install system packages, require administrator access, use Docker, or change system services. The search service binds only to 127.0.0.1. Search queries go to external search engines over the internet; your private PDFs and research history are not uploaded.\n\nThe installer requires internet access and Python 3.10–3.13. Native Waitress hosting is experimental. Approve this one-time local installation?"
+      );
+      if (!confirmed) return;
+    }
+
+    searxngActionBusy = true;
+    button.disabled = true;
+    button.textContent = action === "install" ? "Starting installation…" : action === "start" ? "Starting SearXNG…" : "Stopping SearXNG…";
+    document.getElementById("searxngError").style.display = "none";
+    try {
+      const endpoint = action === "install"
+        ? "/api/runtime/searxng/install"
+        : action === "start"
+          ? "/api/runtime/searxng/start"
+          : "/api/runtime/searxng/stop";
+      const response = await fetch(endpoint, action === "install" ? {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approved: true })
+      } : { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || `Could not ${action} local SearXNG.`);
+      await refreshSearxngStatus();
+    } catch (error) {
+      const errorText = document.getElementById("searxngError");
+      errorText.textContent = error.message;
+      errorText.style.display = "block";
+    } finally {
+      searxngActionBusy = false;
+      await refreshSearxngStatus({ silent: true });
+    }
+  }
 
   async function checkHealth() {
     try {
@@ -393,7 +844,39 @@
       if (res.ok) {
         const data = await res.json();
         const badge = document.getElementById("systemStatus");
-        badge.textContent = "Backend: Connected (Stage 1-4 Ready)";
+        const backendStatus = data.ai_ready
+          ? "Backend and local AI: Ready"
+          : "Backend connected; local AI unavailable";
+        let webStatus = "Local SearXNG: Status unavailable";
+        try {
+          const searchRes = await fetch("/api/runtime/searxng");
+          if (searchRes.ok) {
+            const search = await searchRes.json();
+            const installState = search.installation_state?.state;
+            const installationInProgress = Boolean(
+              installState && !["completed", "failed"].includes(installState)
+            );
+            if (search.api_online === true || data.web_search_available === true) {
+              webStatus = "Local SearXNG: Ready";
+            } else if (installationInProgress) {
+              webStatus = "Local SearXNG: Installation in progress";
+            } else if (installState === "failed") {
+              webStatus = "Local SearXNG: Installation failed";
+            } else if (search.state === "installation_required") {
+              webStatus = "Local SearXNG: Install to enable web search";
+            } else if (search.state === "installed_not_running") {
+              webStatus = "Local SearXNG: Installed, but not running";
+            } else if (search.state === "runtime_incomplete") {
+              webStatus = "Local SearXNG: Runtime needs repair";
+            } else {
+              webStatus = "Local SearXNG: Unavailable";
+            }
+          }
+        } catch (_) {
+          // Keep the backend status visible if the separate search-status
+          // endpoint cannot be reached; avoid showing a misleading key requirement.
+        }
+        badge.textContent = backendStatus + " · " + webStatus;
         badge.className = "status-badge status-online";
       }
     } catch (e) {
@@ -421,6 +904,11 @@
     const file = event.target.files[0];
     if (!file) return;
 
+    // A replacement upload invalidates the previous selection immediately.
+    // Ignore late responses from an older upload if another file was selected.
+    const uploadVersion = ++pdfUploadVersion;
+    document.getElementById("uploadedPdfPath").value = "";
+
     const formData = new FormData();
     formData.append("file", file);
     document.getElementById("uploadStatusText").textContent = `Uploading and indexing '${file.name}'...`;
@@ -431,13 +919,16 @@
         body: formData
       });
       const data = await res.json();
+      if (uploadVersion !== pdfUploadVersion) return;
       if (res.ok) {
-        document.getElementById("uploadStatusText").textContent = `Indexed '${file.name}' (${data.details.total_pages} pages, ${data.details.total_chunks} citation chunks)`;
+        document.getElementById("uploadStatusText").textContent =
+          `Indexed '${file.name}' (${data.details.page_count} pages, ${data.details.chunks_indexed} citation chunks)`;
         document.getElementById("uploadedPdfPath").value = data.file_path;
       } else {
         document.getElementById("uploadStatusText").textContent = `Upload failed: ${data.detail || "Error"}`;
       }
     } catch (e) {
+      if (uploadVersion !== pdfUploadVersion) return;
       document.getElementById("uploadStatusText").textContent = `Upload error: ${e.message}`;
     }
   }
@@ -458,24 +949,32 @@
         body: JSON.stringify({
           query: query,
           mode: currentMode,
-          local_pdf_path: document.getElementById("uploadedPdfPath").value
+          local_pdf_path: document.getElementById("uploadedPdfPath").value || null
         })
       });
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.detail || "Plan request failed");
+      }
       const tasks = await res.json();
       list.innerHTML = tasks.map((t, idx) => `
         <div class="subtask-item">
-          <div><strong>Subtask ${idx + 1}:</strong> ${t.goal} (<code>${t.tool_name}</code>)</div>
+          <div><strong>Subtask ${idx + 1}:</strong> ${escapeHtml(t.goal)} (<code>${escapeHtml(t.tool_name)}</code>)</div>
           <span class="badge" style="background:#e2e8f0; color:#334155;">PLANNED</span>
         </div>
       `).join("");
     } catch (e) {
-      list.innerHTML = `<p style="color:red">Failed to generate plan: ${e.message}</p>`;
+      list.innerHTML = `<p style="color:red">Failed to generate plan: ${escapeHtml(e.message)}</p>`;
     }
   }
 
   async function runResearch() {
     const query = document.getElementById("queryInput").value.trim();
     if (!query) return alert("Please enter a research topic.");
+    const localPdfPath = document.getElementById("uploadedPdfPath").value;
+    if ((currentMode === "offline_mac" || currentMode === "hybrid") && !localPdfPath) {
+      return alert("Please upload and index a PDF before running this mode.");
+    }
 
     const runBtn = document.getElementById("runBtn");
     runBtn.disabled = true;
@@ -498,7 +997,7 @@
         body: JSON.stringify({
           query: query,
           mode: currentMode,
-          local_pdf_path: document.getElementById("uploadedPdfPath").value,
+          local_pdf_path: localPdfPath || null,
           max_subtasks: 3,
           auto_extract_top_pdf: true
         })
@@ -512,6 +1011,7 @@
       const report = await res.json();
       activeReport = report;
       renderReport(report);
+      await loadResearchHistory();
     } catch (e) {
       alert(`Research execution error: ${e.message}`);
     } finally {
@@ -525,10 +1025,30 @@
     document.getElementById("metricsLabel").textContent =
       `Sources Consulted: ${report.total_sources_consulted} | Retries: ${report.total_retries}`;
 
+    document.getElementById("researchTopicLabel").textContent = report.research_topic ? "Research topic used for source matching: " + report.research_topic : "";
     document.getElementById("executiveSummary").textContent = report.executive_summary;
 
     const findingsList = document.getElementById("findingsList");
-    findingsList.innerHTML = report.findings.map(f => `<li>${f}</li>`).join("");
+
+    const sourceNumbers = new Map(report.evidence_pool.map((ev, index) => [ev.id, index + 1]));
+    const sourceRefs = ids => {
+      const values = (ids || []).map(id => sourceNumbers.get(id)).filter(Boolean);
+      return values.length ? values.map(number => `[${number}]`).join(", ") : "None";
+    };
+    const readerText = value => {
+      let text = String(value ?? "");
+      for (const [id, number] of sourceNumbers.entries()) {
+        text = text.split(`[${id}]`).join(`[${number}]`).split(id).join(`[${number}]`);
+      }
+      return text;
+    };
+    const metadataOnly = ev => {
+      const words = String(ev.excerpt || "").match(/\b[A-Za-z][A-Za-z'-]{2,}\b/g) || [];
+      const excerptTokens = String(ev.excerpt || "").toLowerCase().match(/[a-z0-9]+/g) || [];
+      const titleTokens = String(ev.source_title || "").toLowerCase().match(/[a-z0-9]+/g) || [];
+      const overlap = titleTokens.length ? new Set(excerptTokens.filter(token => titleTokens.includes(token))).size / new Set(titleTokens).size : 0;
+      return words.length < 5 || (overlap >= 0.85 && excerptTokens.length <= Math.max(titleTokens.length + 3, Math.floor(titleTokens.length * 1.15)));
+    };
 
     const claimsTableBody = document.getElementById("claimsTableBody");
     claimsTableBody.innerHTML = report.claims.map(c => {
@@ -536,31 +1056,34 @@
       if (c.verification_status === "verified") badgeClass = "badge-verified";
       else if (c.verification_status === "conflicting") badgeClass = "badge-conflicting";
       else if (c.verification_status === "insufficient") badgeClass = "badge-insufficient";
-
-      const refs = c.evidence_ids.length ? c.evidence_ids.map(id => `<code>${id}</code>`).join(", ") : "None";
+      const statusLabel = c.verification_status === "verified" ? "TEXTUALLY SUPPORTED (HEURISTIC)"
+        : c.verification_status === "conflicting" ? "POSSIBLE CONFLICT"
+        : c.verification_status === "insufficient" ? "INSUFFICIENT EVIDENCE" : "NOT ASSESSED";
       return `
         <tr>
-          <td><code>${c.claim_id}</code></td>
-          <td>${c.statement}</td>
-          <td><span class="badge ${badgeClass}">${c.verification_status}</span></td>
-          <td>${Math.round(c.confidence * 100)}%</td>
-          <td>${refs}</td>
+          <td>${escapeHtml(c.statement)}</td>
+          <td><span class="badge ${badgeClass}">${statusLabel}</span></td>
+          <td>${escapeHtml(sourceRefs(c.evidence_ids))}</td>
         </tr>
       `;
     }).join("");
 
     const evidenceList = document.getElementById("evidenceList");
-    evidenceList.innerHTML = report.evidence_pool.map(ev => {
-      const pageTag = ev.page_number ? `<span style="background:#e0e7ff; color:#3730a3; padding:2px 6px; border-radius:4px; font-size:0.75rem; font-weight:600;">Page ${ev.page_number}</span>` : "";
-      const doi = ev.doi ? `<a href="https://doi.org/${ev.doi}" target="_blank">DOI: ${ev.doi}</a>` : "";
-      const url = ev.url ? `<a href="${ev.url}" target="_blank">PDF Link</a>` : "";
+    evidenceList.innerHTML = report.evidence_pool.map((ev, index) => {
+      const pageTag = ev.page_number ? `<span class="page-tag">Page ${ev.page_number}</span>` : "";
+      const doi = ev.doi && /^10\.\d{4,9}\/\S+$/i.test(ev.doi)
+        ? `<a href="https://doi.org/${encodeURIComponent(ev.doi).replace(/%2F/g, "/")}" target="_blank" rel="noopener noreferrer">DOI</a>` : "";
+      const safeUrl = safeHttpUrl(ev.url);
+      const url = safeUrl ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer">Open source</a>` : "";
       const meta = [doi, url].filter(Boolean).join(" | ");
-
+      const excerpt = metadataOnly(ev)
+        ? `<p class="history-empty">Metadata-only record. Not used as substantive claim evidence.</p>`
+        : `<div class="evidence-excerpt">“${escapeHtml(ev.excerpt)}”</div>`;
       return `
         <div class="evidence-box">
-          <div class="evidence-title"><span style="color:var(--primary)">[${ev.id}]</span> ${ev.source_title} ${pageTag}</div>
-          <div class="evidence-meta">Source: ${ev.source_type} &bull; ${ev.citation} ${meta ? `&bull; ${meta}` : ""}</div>
-          <div class="evidence-excerpt">"${ev.excerpt}"</div>
+          <div class="evidence-title"><span class="source-number">[${index + 1}]</span> ${escapeHtml(ev.source_title)} ${pageTag}</div>
+          <div class="evidence-meta">${escapeHtml(ev.source_type.replaceAll("_", " "))} ${ev.publication_type ? "&bull; " + escapeHtml(ev.publication_type) : ""} ${ev.citation ? "&bull; " + escapeHtml(ev.citation) : ""} ${meta ? `&bull; ${meta}` : ""}</div>
+          ${excerpt}
         </div>
       `;
     }).join("");
@@ -569,7 +1092,7 @@
     const subtaskList = document.getElementById("subtaskList");
     subtaskList.innerHTML = report.execution_trace.map(step => `
       <div class="subtask-item">
-        <div><strong>Step ${step.step_number}:</strong> ${step.action}</div>
+        <div><strong>Step ${step.step_number}:</strong> ${escapeHtml(step.action)}</div>
         <span class="badge" style="background:#dcfce7; color:#15803d;">COMPLETED</span>
       </div>
     `).join("");
@@ -604,17 +1127,27 @@
     }
   }
 
-  async function runAndroidDemo() {
-    try {
-      const res = await fetch("/api/android/device");
-      const data = await res.json();
-      alert(`Android Bridge Hardware:\nDevice: ${data.hardware.device_model}\nNPU: ${data.hardware.chipset}\nQuantized Model: ${data.hardware.supported_models[0]}\nMethodChannel Contract: ${data.flutter_method_channel_example.channel}`);
-    } catch (e) {
-      alert(`Error: ${e.message}`);
-    }
-  }
+
+  document.getElementById("historySearchBtn").addEventListener("click", loadResearchHistory);
+  document.getElementById("historyRefreshBtn").addEventListener("click", () => {
+    document.getElementById("historySearch").value = "";
+    loadResearchHistory();
+  });
+  document.getElementById("historySearch").addEventListener("keydown", event => {
+    if (event.key === "Enter") loadResearchHistory();
+  });
+  document.getElementById("historyList").addEventListener("click", event => {
+    const button = event.target.closest("button[data-history-action]");
+    const item = button?.closest("[data-history-id]");
+    if (!button || !item) return;
+    const id = item.dataset.historyId;
+    if (button.dataset.historyAction === "open") openResearchHistory(id);
+    if (button.dataset.historyAction === "delete") deleteResearchHistory(id);
+  });
 
   checkHealth();
+  refreshSearxngStatus();
+  loadResearchHistory();
 </script>
 
 </body>

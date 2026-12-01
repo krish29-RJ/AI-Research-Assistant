@@ -1,5 +1,6 @@
 """Extract physical pages and evidence chunks without losing page provenance."""
 import hashlib
+import re
 from pathlib import Path
 
 from pypdf import PdfReader
@@ -46,12 +47,35 @@ def extract_pdf(path, *, paper_id=None, password=None, chunk_size=1800, overlap=
                 continue
             start = 0
             while start < len(text):
-                end = min(start + chunk_size, len(text))
+                target_end = min(start + chunk_size, len(text))
+                end = target_end
+                if target_end < len(text):
+                    # Prefer a paragraph or sentence boundary near the target;
+                    # fall back to whitespace to avoid cutting a word in half.
+                    lower_bound = start + max(1, int(chunk_size * 0.60))
+                    boundary_candidates = []
+                    boundary_region = text[lower_bound:target_end]
+                    # Prefer paragraph boundaries, then sentence endings, then
+                    # ordinary whitespace as a final safe fallback.
+                    for pattern in (r"\n\s*\n", r"(?<=[.!?])\s+", r"\s+"):
+                        matches = list(re.finditer(pattern, boundary_region))
+                        if matches:
+                            boundary_candidates = [lower_bound + match.end() for match in matches]
+                            break
+                    if boundary_candidates:
+                        end = boundary_candidates[-1]
+                if end <= start:
+                    end = target_end
                 chunks.append(Chunk(f"{identity}:p{number}:c{start}", identity, number, label,
                                     start, end, text[start:end]))
-                if end == len(text):
+                if end >= len(text):
                     break
-                start = end - overlap
+                next_start = max(start + 1, end - overlap)
+                # Move overlap start to the next word boundary, retaining the
+                # offsets so each chunk remains traceable to the original page.
+                while next_start < end and text[next_start].isspace():
+                    next_start += 1
+                start = next_start
         document = Document(identity, str(path), digest, len(pages), pages, chunks)
         if not chunks:
             errors.append(ToolError("no_extractable_text", "No text extracted; OCR may be required", identity))

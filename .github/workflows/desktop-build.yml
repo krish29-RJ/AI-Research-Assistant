@@ -1,0 +1,94 @@
+name: Desktop builds
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'api/**'
+      - 'core/**'
+      - 'runtime/**'
+      - 'src/**'
+      - 'ui/**'
+      - 'flutter_ui/**'
+      - 'packaging/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'pyproject.toml'
+      - 'requirements-build.lock'
+      - '.github/workflows/desktop-build.yml'
+  push:
+    branches:
+      - main
+    tags:
+      - 'desktop-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-desktop:
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos
+            architecture: arm64
+            os: macos-15
+          - platform: macos
+            architecture: x86_64
+            os: macos-15-intel
+          - platform: windows
+            architecture: amd64
+            os: windows-2022
+          - platform: linux
+            architecture: x86_64
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.18'
+          cache: pip
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Install Linux desktop build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libstdc++-12-dev
+
+      - name: Install backend and packaging dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev]'
+          python -m pip install -r requirements-build.lock
+
+      - name: Run Python regression tests
+        run: python -m pytest -q
+
+      - name: Resolve Flutter dependencies and test
+        working-directory: flutter_ui
+        run: |
+          flutter pub get
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze
+          flutter test
+
+      - name: Build desktop application and local backend
+        run: python scripts/build_desktop.py --platform ${{ matrix.platform }}
+
+      - name: Upload desktop package
+        uses: actions/upload-artifact@v7
+        with:
+          name: AI-Research-Assistant-${{ matrix.platform }}-${{ matrix.architecture }}
+          path: dist/releases/AI-Research-Assistant-${{ matrix.platform }}-*
+          if-no-files-found: error
+          retention-days: 14

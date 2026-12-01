@@ -11,3 +11,10 @@ data/exports/
 build/
 dist/
 uv.lock
+.dart_tool/
+data/research_history.sqlite3
+data/research_history.sqlite3-shm
+data/research_history.sqlite3-wal
+# Per-user runtime state: databases, uploaded/downloaded PDFs, exports, logs,
+# local component source/venvs, and generated configuration must never be committed.
+/data/

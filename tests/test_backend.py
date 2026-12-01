@@ -5,17 +5,17 @@ Validates:
 - Research planning and orchestration
 - Autonomous decision and retry loop
 - Mac offline PDF analysis with page citations
-- Android on-device AI integration prototype
 - Structured report & claim generation
 """
 
 import os
 import pytest
+from unittest.mock import Mock
+from research_tools.models import ToolResult
 from core.schemas import ResearchMode, AgentStepStatus
 from core.ollama_client import OllamaClient
 from core.planner import ResearchPlanner
 from core.offline_analyzer import OfflinePDFAnalyzer
-from core.android_bridge import AndroidOnDeviceBridge, AndroidInferenceRequest
 from core.agent import AutonomousResearchAgent
 
 
@@ -61,31 +61,16 @@ def test_mac_offline_pdf_analysis():
         assert index_res["page_count"] > 0
 
         # Query indexed document
-        evidence = analyzer.search_offline("sample", top_k=2)
+        evidence = analyzer.search_offline("solar", top_k=2)
         assert len(evidence) > 0
         assert evidence[0].page_number is not None
         assert evidence[0].source_type == "local_pdf"
 
 
-def test_android_on_device_bridge():
-    bridge = AndroidOnDeviceBridge()
-    specs = bridge.get_hardware_status()
-    assert specs["npu_acceleration"] is True
-    assert "MediaPipe" in specs["runtime_engine"] or "ExecuTorch" in specs["runtime_engine"]
-
-    req = AndroidInferenceRequest(query="Mobile Vision Analysis")
-    resp = bridge.dispatch_inference(req)
-    assert resp.success is True
-    assert resp.latency_ms > 0
-    assert "On-Device" in resp.generated_text
-
-    flutter_payload = bridge.format_flutter_payload(req)
-    assert "runOnDeviceLLM" in flutter_payload
-
-
 def test_autonomous_agent_offline_mac_mode():
     sample_pdf = os.path.abspath("examples/sample.pdf")
     agent = AutonomousResearchAgent()
+    agent.llm._is_online = False
 
     report = agent.run(
         query="Offline document analysis",
@@ -101,25 +86,13 @@ def test_autonomous_agent_offline_mac_mode():
     assert len(report.execution_trace) > 0
 
 
-def test_autonomous_agent_android_mode():
-    agent = AutonomousResearchAgent()
-    report = agent.run(
-        query="Edge neural inference",
-        mode=ResearchMode.ANDROID_DEVICE,
-        auto_extract_top_pdf=False
-    )
-
-    assert report.mode == ResearchMode.ANDROID_DEVICE
-    assert len(report.evidence_pool) == 1
-    assert report.evidence_pool[0].source_type == "android_device"
-    assert len(report.claims) == 1
-
-
 def test_autonomous_agent_retry_logic():
     agent = AutonomousResearchAgent()
-    
-    # We test retry behavior when a query returns empty
-    # The agent should autonomously formulate a broader query and log retry attempts
+    # Keep the planner and retry test deterministic; do not invoke the local 9B model.
+    agent.llm._is_online = False
+    agent.client.search = Mock(return_value=ToolResult("empty"))
+
+    # The agent should autonomously formulate a broader query and log retry attempts.
     report = agent.run(
         query="zxqw991823extremelyrareunmatchedterm109238",
         mode=ResearchMode.ONLINE,
@@ -131,3 +104,65 @@ def test_autonomous_agent_retry_logic():
     # Check that execution trace contains retry records or exhaustion
     actions = [log.action for log in report.execution_trace]
     assert "autonomous_retry_decision" in actions or "subtask_exhausted" in actions or "research_completed" in actions
+
+
+
+def test_ollama_timeout_defaults_to_180_and_supports_overrides(monkeypatch):
+    monkeypatch.delenv("OLLAMA_TIMEOUT_SEC", raising=False)
+    monkeypatch.delenv("OLLAMA_NUM_PREDICT", raising=False)
+    assert OllamaClient().timeout_sec == 180
+    assert OllamaClient().num_predict == 1024
+
+    monkeypatch.setenv("OLLAMA_TIMEOUT_SEC", "240")
+    monkeypatch.setenv("OLLAMA_NUM_PREDICT", "256")
+    configured = OllamaClient()
+    assert configured.timeout_sec == 240
+    assert configured.num_predict == 256
+
+    assert OllamaClient(timeout_sec=45).timeout_sec == 45
+
+
+def test_ollama_generate_sends_bounded_prediction_limit(monkeypatch):
+    import json
+    import urllib.request
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self):
+            return b'{"response":"ok"}'
+
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        captured["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    client = OllamaClient(timeout_sec=90)
+    client._is_online = True
+    client._model_available = True
+
+    assert client.generate("Return JSON", json_format=True) == "ok"
+    assert captured["payload"]["think"] is False
+    assert captured["payload"]["options"]["num_predict"] == 1024
+    assert captured["timeout"] == 90
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "https://ollama.com",
+        "http://192.168.1.10:11434",
+        "http://0.0.0.0:11434",
+        "http://user:pass@localhost:11434",
+    ],
+)
+def test_ollama_client_refuses_non_local_endpoints(base_url):
+    with pytest.raises(ValueError, match="local HTTP endpoint"):
+        OllamaClient(base_url=base_url)

@@ -8,16 +8,20 @@ version = "0.1.0"
 description = "Research search, metadata and page-aware PDF extraction tools"
 requires-python = ">=3.10"
 dependencies = [
+    "certifi>=2024.2.2,<2027",
     "requests>=2.32,<3",
+    "psutil>=7.0,<8",
     "pypdf>=6,<7",
     "pydantic>=2.8",
     "fastapi>=0.115",
     "uvicorn>=0.30",
-    "python-multipart>=0.0.9"
+    "python-multipart>=0.0.9",
+    "reportlab>=4,<5"
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10", "reportlab>=4,<5", "httpx>=0.27"]
+dev = ["pytest>=8,<10", "httpx>=0.27"]
+build = ["pyinstaller==6.22.3"]
 
 [project.scripts]
 research-tools = "research_tools.cli:main"

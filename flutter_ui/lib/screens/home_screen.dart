@@ -1,38 +1,42 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import '../services/api_service.dart';
 import '../models/research_models.dart';
 import 'results_screen.dart';
+import 'device_assessment_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({Key? key}) : super(key: key);
+  final ApiService? api;
+
+  const HomeScreen({super.key, this.api});
 
   @override
-  _HomeScreenState createState() => _HomeScreenState();
+  State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final ApiService _api = ApiService();
-  final TextEditingController _queryController = TextEditingController(text: 'Solar energy storage');
+  late final ApiService _api;
+  final TextEditingController _queryController = TextEditingController();
   String _selectedMode = 'online';
-  String? _pdfPath = 'examples/sample.pdf';
+  String? _pdfPath;
+  String? _selectedPdfName;
   bool _isLoading = false;
   List<SubTask>? _plannedTasks;
+  List<Map<String, dynamic>> _historyItems = [];
+  bool _loadingHistory = false;
+  String? _historyError;
 
   final List<Map<String, String>> _modes = [
     {
       'id': 'online',
       'title': 'Online Mode',
-      'desc': 'arXiv + Crossref with automatic PDF retrieval',
+      'desc': 'Local SearXNG web search + arXiv + Crossref',
     },
     {
       'id': 'offline_mac',
-      'title': 'Offline Mac Mode',
-      'desc': 'Local PDF indexation with page-accurate citations',
-    },
-    {
-      'id': 'android_device',
-      'title': 'Android On-Device',
-      'desc': 'Edge inference simulation via MethodChannel',
+      'title': 'Offline Mode',
+      'desc': 'Search PDFs on this device with page-specific citations',
     },
     {
       'id': 'hybrid',
@@ -41,9 +45,139 @@ class _HomeScreenState extends State<HomeScreen> {
     },
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    _api = widget.api ?? ApiService();
+    _loadResearchHistory();
+  }
+
+  Future<void> _loadResearchHistory() async {
+    if (mounted) setState(() => _loadingHistory = true);
+    try {
+      final items = await _api.getResearchHistory();
+      if (!mounted) return;
+      setState(() {
+        _historyItems = items;
+        _historyError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _historyError = e.toString());
+    } finally {
+      if (mounted) setState(() => _loadingHistory = false);
+    }
+  }
+
+  Future<void> _openHistoryItem(String id) async {
+    try {
+      final report = await _api.getResearchHistoryItem(id);
+      if (!mounted) return;
+      setState(() {
+        _queryController.text = report.query;
+        _selectedMode = report.mode;
+        _pdfPath = null;
+        _selectedPdfName = null;
+      });
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+            builder: (ctx) => ResultsScreen(report: report, api: _api)),
+      );
+      if (mounted) _loadResearchHistory();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not open saved report: $e')),
+      );
+    }
+  }
+
+  Future<void> _deleteHistoryItem(String id) async {
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete saved research?'),
+        content: const Text(
+            'This report will be permanently removed from local history.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (shouldDelete != true) return;
+    try {
+      await _api.deleteResearchHistoryItem(id);
+      await _loadResearchHistory();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not delete saved report: $e')),
+      );
+    }
+  }
+
+  Future<void> _selectAndUploadPdf() async {
+    try {
+      final selection = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf'],
+        allowMultiple: false,
+        withData: true,
+      );
+      if (selection == null || selection.files.isEmpty) return;
+
+      final file = selection.files.single;
+      setState(() {
+        _isLoading = true;
+        _pdfPath = null;
+        _selectedPdfName = file.name;
+      });
+      final upload = await _api.uploadPdf(file);
+      if (!mounted) return;
+      final details = upload['details'] as Map<String, dynamic>;
+      setState(() {
+        _pdfPath = upload['file_path'] as String?;
+        _selectedPdfName = file.name;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Uploaded ${file.name}: ${details['page_count']} pages, '
+            '${details['chunks_indexed']} passages indexed.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _pdfPath = null;
+        _selectedPdfName = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('PDF upload failed: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
   Future<void> _previewPlan() async {
     final query = _queryController.text.trim();
     if (query.isEmpty) return;
+    if ((_selectedMode == 'offline_mac' || _selectedMode == 'hybrid') &&
+        _pdfPath == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Upload a PDF before using this research mode.')),
+      );
+      return;
+    }
 
     setState(() => _isLoading = true);
     try {
@@ -66,6 +200,14 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _runResearch() async {
     final query = _queryController.text.trim();
     if (query.isEmpty) return;
+    if ((_selectedMode == 'offline_mac' || _selectedMode == 'hybrid') &&
+        _pdfPath == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Upload a PDF before using this research mode.')),
+      );
+      return;
+    }
 
     setState(() => _isLoading = true);
     try {
@@ -75,12 +217,13 @@ class _HomeScreenState extends State<HomeScreen> {
         localPdfPath: _pdfPath,
       );
       if (!mounted) return;
-      Navigator.push(
+      await Navigator.push(
         context,
         MaterialPageRoute(
           builder: (ctx) => ResultsScreen(report: report, api: _api),
         ),
       );
+      if (mounted) _loadResearchHistory();
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -92,18 +235,102 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
+  void dispose() {
+    _queryController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final modeColumns = screenWidth >= 1050
+        ? 3
+        : screenWidth >= 650
+            ? 2
+            : 1;
+    final modeAspectRatio = screenWidth >= 1050
+        ? 2.65
+        : screenWidth >= 650
+            ? 3.2
+            : 5.4;
     return Scaffold(
       appBar: AppBar(
         title: const Text('AI Research Assistant'),
         backgroundColor: const Color(0xFF1E3A8A),
         foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            tooltip: 'Device compatibility',
+            icon: const Icon(Icons.memory_outlined),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => DeviceAssessmentScreen(api: _api),
+              ),
+            ),
+          ),
+        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF4FF),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFD7E3FF)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'LOCAL-FIRST RESEARCH WORKSPACE',
+                    style: TextStyle(
+                      color: Color(0xFF1E3A8A),
+                      fontSize: 11,
+                      letterSpacing: 1.1,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Turn a research question into evidence.',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: -0.4,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Search public websites and academic literature, analyze your own PDFs, and build a source-linked report with your local AI model.',
+                    style:
+                        TextStyle(color: Colors.blueGrey.shade800, height: 1.4),
+                  ),
+                  const SizedBox(height: 10),
+                  const Row(
+                    children: [
+                      Icon(Icons.shield_outlined,
+                          size: 16, color: Color(0xFF166534)),
+                      SizedBox(width: 6),
+                      Text(
+                        'Private PDFs stay on this device',
+                        style: TextStyle(
+                          color: Color(0xFF166534),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 22),
             const Text(
               'Research Topic / Query',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
@@ -113,21 +340,20 @@ class _HomeScreenState extends State<HomeScreen> {
               controller: _queryController,
               decoration: const InputDecoration(
                 border: OutlineInputBorder(),
-                hintText: 'Enter topic or research assertion...',
+                hintText: 'Enter a research question or topic...',
               ),
             ),
             const SizedBox(height: 20),
-
             const Text(
               'Select Research Mode',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
             ),
             const SizedBox(height: 8),
             GridView.count(
-              crossAxisCount: 2,
+              crossAxisCount: modeColumns,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 3.2,
+              childAspectRatio: modeAspectRatio,
               mainAxisSpacing: 8,
               crossAxisSpacing: 8,
               children: _modes.map((m) {
@@ -139,7 +365,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     decoration: BoxDecoration(
                       color: isSelected ? Colors.blue.shade50 : Colors.white,
                       border: Border.all(
-                        color: isSelected ? const Color(0xFF1E3A8A) : Colors.grey.shade300,
+                        color: isSelected
+                            ? const Color(0xFF1E3A8A)
+                            : Colors.grey.shade300,
                         width: isSelected ? 2 : 1,
                       ),
                       borderRadius: BorderRadius.circular(6),
@@ -152,13 +380,16 @@ class _HomeScreenState extends State<HomeScreen> {
                           m['title']!,
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
-                            color: isSelected ? const Color(0xFF1E3A8A) : Colors.black87,
+                            color: isSelected
+                                ? const Color(0xFF1E3A8A)
+                                : Colors.black87,
                             fontSize: 13,
                           ),
                         ),
                         Text(
                           m['desc']!,
-                          style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
+                          style: TextStyle(
+                              color: Colors.grey.shade600, fontSize: 11),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -169,8 +400,8 @@ class _HomeScreenState extends State<HomeScreen> {
               }).toList(),
             ),
             const SizedBox(height: 20),
-
-            if (_selectedMode == 'offline_mac' || _selectedMode == 'hybrid') ...[
+            if (_selectedMode == 'offline_mac' ||
+                _selectedMode == 'hybrid') ...[
               const Text(
                 'Document Upload (PDF)',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
@@ -188,42 +419,99 @@ class _HomeScreenState extends State<HomeScreen> {
                     const Icon(Icons.picture_as_pdf, color: Color(0xFF1E3A8A)),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(_pdfPath ?? 'No PDF selected'),
+                      child: Text(_selectedPdfName ?? 'No PDF uploaded'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _isLoading ? null : _selectAndUploadPdf,
+                      icon: const Icon(Icons.upload_file),
+                      label: const Text('Choose PDF'),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 20),
             ],
-
             Row(
               children: [
                 ElevatedButton(
                   onPressed: _isLoading ? null : _runResearch,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF1E3A8A),
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 24, vertical: 14),
                   ),
                   child: _isLoading
                       ? const SizedBox(
                           width: 18,
                           height: 18,
-                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                          child: CircularProgressIndicator(
+                              color: Colors.white, strokeWidth: 2),
                         )
-                      : const Text('Run Autonomous Research', style: TextStyle(color: Colors.white)),
+                      : const Text('Run Autonomous Research',
+                          style: TextStyle(color: Colors.white)),
                 ),
                 const SizedBox(width: 12),
                 OutlinedButton(
                   onPressed: _isLoading ? null : _previewPlan,
                   style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 20, vertical: 14),
                   ),
                   child: const Text('Preview Subtasks'),
                 ),
               ],
             ),
+            const SizedBox(height: 18),
+            Card(
+              child: ExpansionTile(
+                title: Text('Research History (${_historyItems.length})',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                trailing: IconButton(
+                  tooltip: 'Refresh research history',
+                  onPressed: _loadingHistory ? null : _loadResearchHistory,
+                  icon: const Icon(Icons.refresh),
+                ),
+                children: [
+                  if (_loadingHistory)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: CircularProgressIndicator(),
+                    )
+                  else if (_historyError != null)
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text('History unavailable: $_historyError'),
+                    )
+                  else if (_historyItems.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child:
+                          Text('Completed research runs will be saved here.'),
+                    )
+                  else
+                    ..._historyItems.map((item) {
+                      final timestamp =
+                          (item['created_at'] as num?)?.toDouble() ?? 0;
+                      final date = DateTime.fromMillisecondsSinceEpoch(
+                        (timestamp * 1000).round(),
+                      ).toLocal();
+                      final reportId = item['id'] as String;
+                      return ListTile(
+                        title: Text(
+                            item['query'] as String? ?? 'Untitled research'),
+                        subtitle: Text('${item['mode']} • $date'),
+                        onTap: () => _openHistoryItem(reportId),
+                        trailing: IconButton(
+                          tooltip: 'Delete saved report',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () => _deleteHistoryItem(reportId),
+                        ),
+                      );
+                    }),
+                ],
+              ),
+            ),
             const SizedBox(height: 24),
-
             if (_plannedTasks != null) ...[
               const Text(
                 'Subtask Plan Decomposition',
@@ -231,19 +519,22 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 8),
               ..._plannedTasks!.map((t) => Card(
-                margin: const EdgeInsets.only(bottom: 6),
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  side: BorderSide(color: Colors.grey.shade200),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: ListTile(
-                  dense: true,
-                  title: Text(t.goal, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: Text('Tool: ${t.toolName} • Query: "${t.query}"'),
-                  trailing: Text(t.status.toUpperCase(), style: const TextStyle(fontSize: 10)),
-                ),
-              )),
+                    margin: const EdgeInsets.only(bottom: 6),
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      side: BorderSide(color: Colors.grey.shade200),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: ListTile(
+                      dense: true,
+                      title: Text(t.goal,
+                          style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle:
+                          Text('Tool: ${t.toolName} • Query: "${t.query}"'),
+                      trailing: Text(t.status.toUpperCase(),
+                          style: const TextStyle(fontSize: 10)),
+                    ),
+                  )),
             ],
           ],
         ),

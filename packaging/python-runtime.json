@@ -1,0 +1,33 @@
+{
+  "provider": "astral-sh/python-build-standalone",
+  "release": "20261026",
+  "python_version": "3.13.18",
+  "archive_type": "install_only",
+  "architectures": {
+    "darwin-arm64": {
+      "asset": "cpython-3.13.18+20261026-aarch64-apple-darwin-install_only.tar.gz",
+      "sha256": "e5af2fde6a937a0e0c795a0c595c4efb70578d57463a2657c819992b9b9acbac",
+      "executable": "bin/python3"
+    },
+    "darwin-x86_64": {
+      "asset": "cpython-3.13.18+20261026-x86_64-apple-darwin-install_only.tar.gz",
+      "sha256": "708be9e7df297f68bdae589ea9e62a621db5abe7708f79e851c41410347452d1",
+      "executable": "bin/python3"
+    },
+    "win32-x86_64": {
+      "asset": "cpython-3.13.18+20261026-x86_64-pc-windows-msvc-install_only.tar.gz",
+      "sha256": "ebe90cc1dce2dd2d7afa1f0aa9b6c269c7c0174aeabdc6a801381602b7283424",
+      "executable": "python.exe"
+    },
+    "linux-x86_64": {
+      "asset": "cpython-3.13.18+20261026-x86_64-unknown-linux-gnu-install_only.tar.gz",
+      "sha256": "126343c54daff4068efc1ac269518d0cc202d57857794948103dd1454e8881be",
+      "executable": "bin/python3"
+    },
+    "linux-aarch64": {
+      "asset": "cpython-3.13.18+20261026-aarch64-unknown-linux-gnu-install_only.tar.gz",
+      "sha256": "b48451865bde9a39e2f3e71d7fdcbf1f32615f50f24d78dc50d04ede6501cf81",
+      "executable": "bin/python3"
+    }
+  }
+}

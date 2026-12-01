@@ -22,7 +22,6 @@
    - Mode-specific planning strategies:
      - `online`: Distributes query aspects across arXiv preprints, Crossref peer-reviewed journals, and deep PDF extraction.
      - `offline_mac`: Plans document ingestion, structure indexation, and section retrieval for local Mac PDFs.
-     - `android_device`: Allocates on-device NPU SLM tasks.
      - `hybrid`: Correlates local documents with global scientific publications.
 
 4. **Autonomous Decision & Retry Process (`core/agent.py`)**:
@@ -37,16 +36,11 @@
    - BM25 and keyword/term scoring over extracted page chunks.
    - Exact page citation metadata (`page_number`, `page_label`, character offsets).
 
-6. **Android On-Device AI Integration Prototype (`core/android_bridge.py`)**:
-   - Edge bridge modeling Android NPU / GPU execution (e.g., MediaPipe LLM Inference / ExecuTorch with INT4 quantized models like Gemma 2B).
-   - Low-latency simulated mobile inference pipeline.
-   - Flutter Platform Channel contract generator (`com.research.agent/ai` -> `runOnDeviceLLM`).
-
 7. **FastAPI Server for UI Integration (`api/server.py`)**:
    - REST endpoints ready for Pranav's Flutter desktop/mobile application with CORS enabled.
 
 8. **Test Suite & Verification**:
-   - 56 passing automated tests covering tools, agent orchestration, offline PDF analysis, Android bridge, and REST API.
+   - Automated tests covering tools, agent orchestration, offline PDF analysis, verification, research history, and REST API.
 
 ---
 
@@ -69,7 +63,7 @@ class Claim(BaseModel):
 class Evidence(BaseModel):
     id: str                                # Matches items in Claim.evidence_ids
     source_title: str                      # Document or Paper title
-    source_type: str                       # "arxiv", "crossref", "local_pdf", "deep_pdf_chunk", "android_device"
+    source_type: str                       # "arxiv", "crossref", "local_pdf", "deep_pdf_chunk"
     citation: str                          # Formatted citation (e.g. "sample.pdf, Page 2", "arXiv: 2105.02723v1")
     excerpt: str                           # Exact text passage retrieved from the paper
     page_number: Optional[int]             # Physical 1-based page number (for PDFs)
@@ -100,24 +94,13 @@ Start the backend API server from this folder:
 ### API Endpoints for Flutter
 | Endpoint | Method | Purpose | Flutter Usage |
 |---|---|---|---|
-| `/api/health` | GET | System status | Check backend, Ollama, and Android readiness |
+| `/api/health` | GET | System status | Check backend and Ollama readiness |
 | `/api/research/plan` | POST | Preview research plan | Display sub-tasks in progress dialog |
 | `/api/research/run` | POST | Full autonomous execution | Main "Run Research" action |
 | `/api/research/upload-pdf` | POST (multipart) | Upload local Mac PDF | PDF upload screen for offline mode |
-| `/api/android/device` | GET | Edge hardware specs | Display Android on-device model status |
-| `/api/android/inference` | POST | On-device inference | Dispatch mobile SLM query |
-
-### Flutter Platform Channel Integration
-For Android on-device execution, use the MethodChannel contract defined in `core/android_bridge.py`:
-```dart
-const platform = MethodChannel('com.research.agent/ai');
-final String result = await platform.invokeMethod('runOnDeviceLLM', {
-  'prompt': query,
-  'model': 'gemma-2b-it-gpu-int4.bin',
-  'maxTokens': 512,
-  'temperature': 0.2,
-});
-```
+| `/api/research/history` | GET | Saved report list | Search local research history |
+| `/api/research/history/{id}` | GET | Saved report detail | Reopen a previous report |
+| `/api/research/history/{id}` | DELETE | Delete saved report | Remove an item from local history |
 
 ---
 
@@ -133,10 +116,6 @@ Run CLI Demonstrations:
 1. **Mac Offline Mode**:
    ```bash
    ./venv/bin/python main.py -q "Solar energy" -m offline_mac --pdf examples/sample.pdf
-   ```
-2. **Android On-Device Prototype Mode**:
-   ```bash
-   ./venv/bin/python main.py -q "Edge neural inference" -m android_device
    ```
 3. **Online Autonomous Research Mode**:
    ```bash

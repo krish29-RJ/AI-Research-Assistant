@@ -17,7 +17,7 @@ def test_pages_chunks_and_offsets(sample_pdf):
         assert chunk.text == page.text[chunk.start_char:chunk.end_char]
         assert chunk.paper_id == "paper:test"
         assert chunk.page_label == str(chunk.page_number)
-    assert doc.chunks[1].start_char == 20
+    assert doc.chunks[1].start_char == doc.chunks[0].end_char - 5
 
 
 def test_physical_page_and_printed_label_differ(sample_pdf, tmp_path):

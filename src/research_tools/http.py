@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import ipaddress
+import json
 import socket
 import threading
 import time
@@ -113,6 +114,55 @@ class HttpClient:
     def read(self, url, *, source, params=None, max_bytes=8 * 1024 * 1024):
         with self.response(url, source=source, params=params) as response:
             return read_bounded(response, max_bytes)
+
+    def post_json(self, url, *, source, payload, headers=None, max_bytes=8 * 1024 * 1024):
+        """POST JSON with bounded response, provider pacing and retry safeguards."""
+        if not isinstance(payload, dict):
+            raise ValueError("payload must be a JSON object")
+        with self._lock:
+            for attempt in range(self.retries + 1):
+                response = None
+                try:
+                    self._pace(source)
+                    response = self.session.post(
+                        url, json=payload, headers=headers or {},
+                        timeout=(min(self.timeout, 10), self.timeout), stream=True,
+                    )
+                    status = response.status_code
+                    if status == 429 or 500 <= status <= 599:
+                        delay = self._retry_delay(response, attempt)
+                        response.close()
+                        if attempt < self.retries and delay <= 60:
+                            time.sleep(delay)
+                            continue
+                        code = "rate_limited" if status == 429 else "upstream_error"
+                        raise ToolFailure(code, f"HTTP {status} from {source} provider", source, True)
+                    if status >= 400:
+                        if status in (401, 403):
+                            code = "invalid_api_key"
+                        elif status in (432, 433, 434):
+                            code = "usage_limit"
+                        elif status in (400, 422):
+                            code = "invalid_request"
+                        else:
+                            code = "http_error"
+                        raise ToolFailure(code, f"HTTP {status} from {source} provider", source)
+                    try:
+                        data = json.loads(read_bounded(response, max_bytes))
+                    except (ValueError, TypeError) as exc:
+                        raise ToolFailure("invalid_response", f"{source} returned invalid JSON", source) from exc
+                    if not isinstance(data, dict):
+                        raise ToolFailure("invalid_response", f"{source} returned an invalid JSON object", source)
+                    return data
+                except requests.RequestException as exc:
+                    if attempt < self.retries:
+                        time.sleep(min(2 ** attempt, 8))
+                        continue
+                    raise ToolFailure("network_error", str(exc), source, True) from exc
+                finally:
+                    if response is not None:
+                        response.close()
+        raise ToolFailure("network_error", f"{source} request failed", source, True)
 
 
 def read_bounded(response, max_bytes):

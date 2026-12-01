@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 class SubTask {
   final String taskId;
   final String goal;
@@ -36,6 +34,7 @@ class Evidence {
   final String? pageLabel;
   final String? url;
   final String? doi;
+  final String? publicationType;
   final double relevanceScore;
 
   Evidence({
@@ -48,6 +47,7 @@ class Evidence {
     this.pageLabel,
     this.url,
     this.doi,
+    this.publicationType,
     this.relevanceScore = 1.0,
   });
 
@@ -62,6 +62,7 @@ class Evidence {
       pageLabel: json['page_label'],
       url: json['url'],
       doi: json['doi'],
+      publicationType: json['publication_type'],
       relevanceScore: (json['relevance_score'] as num?)?.toDouble() ?? 1.0,
     );
   }
@@ -95,6 +96,7 @@ class Claim {
 
 class ResearchReport {
   final String query;
+  final String? researchTopic;
   final String mode;
   final String status;
   final String executiveSummary;
@@ -106,6 +108,7 @@ class ResearchReport {
 
   ResearchReport({
     required this.query,
+    this.researchTopic,
     required this.mode,
     required this.status,
     required this.executiveSummary,
@@ -119,6 +122,7 @@ class ResearchReport {
   factory ResearchReport.fromJson(Map<String, dynamic> json) {
     return ResearchReport(
       query: json['query'] ?? '',
+      researchTopic: json['research_topic'],
       mode: json['mode'] ?? 'online',
       status: json['status'] ?? 'completed',
       executiveSummary: json['executive_summary'] ?? '',
@@ -137,29 +141,35 @@ class ResearchReport {
   Map<String, dynamic> toJson() {
     return {
       'query': query,
+      'research_topic': researchTopic,
       'mode': mode,
       'status': status,
       'executive_summary': executiveSummary,
       'findings': findings,
-      'evidence_pool': evidencePool.map((e) => {
-        'id': e.id,
-        'source_title': e.sourceTitle,
-        'source_type': e.sourceType,
-        'citation': e.citation,
-        'excerpt': e.excerpt,
-        'page_number': e.pageNumber,
-        'page_label': e.pageLabel,
-        'url': e.url,
-        'doi': e.doi,
-        'relevance_score': e.relevanceScore,
-      }).toList(),
-      'claims': claims.map((c) => {
-        'claim_id': c.claimId,
-        'statement': c.statement,
-        'evidence_ids': c.evidenceIds,
-        'confidence': c.confidence,
-        'verification_status': c.verificationStatus,
-      }).toList(),
+      'evidence_pool': evidencePool
+          .map((e) => {
+                'id': e.id,
+                'source_title': e.sourceTitle,
+                'source_type': e.sourceType,
+                'citation': e.citation,
+                'excerpt': e.excerpt,
+                'page_number': e.pageNumber,
+                'page_label': e.pageLabel,
+                'url': e.url,
+                'doi': e.doi,
+                'publication_type': e.publicationType,
+                'relevance_score': e.relevanceScore,
+              })
+          .toList(),
+      'claims': claims
+          .map((c) => {
+                'claim_id': c.claimId,
+                'statement': c.statement,
+                'evidence_ids': c.evidenceIds,
+                'confidence': c.confidence,
+                'verification_status': c.verificationStatus,
+              })
+          .toList(),
       'total_sources_consulted': totalSourcesConsulted,
       'total_retries': totalRetries,
     };

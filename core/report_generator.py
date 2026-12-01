@@ -1,392 +1,307 @@
-"""
-Research Report Generator.
-Corresponds to UI & Report Generation stage (Pranav Singh).
+"""Consistent, reader-facing research reports for Markdown, HTML and PDF."""
 
-Compiles structured ResearchReport objects into exportable formats:
-- Markdown (.md)
-- Clean, print-ready HTML (.html)
-- Standard PDF (.pdf) using ReportLab
-"""
+from __future__ import annotations
 
+import html as html_lib
 import os
+import re
 import time
-from typing import Optional
+from urllib.parse import quote, urlsplit
+from xml.sax.saxutils import escape as xml_escape
+
+from core.relevance import is_substantive_evidence
 from core.schemas import ResearchReport
 
 
 class ReportGenerator:
-    """
-    Renders research reports into Markdown, HTML, and PDF formats.
-    """
+    """Render reports without exposing internal evidence identifiers or raw traces."""
+
+    @staticmethod
+    def status_label(status: str) -> str:
+        """Describe heuristic text checks without implying scientific verification."""
+        return {
+            "verified": "TEXTUALLY SUPPORTED (HEURISTIC)",
+            "conflicting": "POSSIBLE CONFLICT",
+            "insufficient": "INSUFFICIENT EVIDENCE",
+            "unverified": "NOT ASSESSED",
+        }.get((status or "").lower(), (status or "UNKNOWN").upper())
+
+    @staticmethod
+    def source_reference_map(report: ResearchReport) -> dict[str, int]:
+        """Assign stable, reader-friendly reference numbers in report order."""
+        return {evidence.id: index for index, evidence in enumerate(report.evidence_pool, 1)}
+
+    @staticmethod
+    def _reference_text(evidence_ids, references: dict[str, int]) -> str:
+        numbers = [references[item] for item in evidence_ids if item in references]
+        return ", ".join(f"[{number}]" for number in dict.fromkeys(numbers)) or "None"
+
+    @staticmethod
+    def _finding_text(finding: str, references: dict[str, int]) -> str:
+        text = str(finding or "")
+        # Agent findings carry their internal source IDs as a private marker.
+        for evidence_id, number in references.items():
+            text = text.replace(f"[{evidence_id}]", f"[{number}]")
+            text = text.replace(evidence_id, f"[{number}]")
+        return re.sub(r"\s+", " ", text).strip()
+
+    @staticmethod
+    def _source_type_label(source_type: str) -> str:
+        return {
+            "web": "General website",
+            "arxiv": "arXiv preprint",
+            "crossref": "Crossref publication record",
+            "deep_pdf_chunk": "Full-text PDF passage",
+            "local_pdf": "Uploaded PDF",
+        }.get((source_type or "").lower(), (source_type or "Source").replace("_", " ").title())
+
+    @staticmethod
+    def _safe_url(value: str | None) -> str:
+        try:
+            parsed = urlsplit(str(value or ""))
+            if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+                return ""
+            if parsed.username is not None or parsed.password is not None:
+                return ""
+            return str(value)
+        except ValueError:
+            return ""
+
+    @staticmethod
+    def _is_metadata_only(evidence) -> bool:
+        return not is_substantive_evidence(evidence.excerpt, source_title=evidence.source_title)
 
     @staticmethod
     def to_markdown(report: ResearchReport) -> str:
-        """Export research report to standard Markdown format."""
+        """Create a compact report with numbered sources and no implementation IDs."""
+        def md(value) -> str:
+            return html_lib.escape(str(value if value is not None else ""), quote=False).replace("|", "&#124;").replace("`", "&#96;")
+
+        references = ReportGenerator.source_reference_map(report)
         date_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(report.created_at))
         lines = [
-            f"# Research Report: {report.query}",
-            "",
-            f"- **Date**: {date_str}",
-            f"- **Mode**: {report.mode.value}",
-            f"- **Status**: {report.status.capitalize()}",
-            f"- **Sources Evaluated**: {report.total_sources_consulted}",
-            f"- **Autonomous Retries**: {report.total_retries}",
-            "",
-            "## Executive Summary",
-            "",
-            report.executive_summary,
-            "",
-            "## Key Findings",
-            ""
+            f"# Research Report: {md(report.query)}", "",
+            f"- **Date:** {date_str}",
+            f"- **Research mode:** {md(report.mode.value.replace('_', ' ').title())}",
+            f"- **Research topic:** {md(report.research_topic or report.query)}",
+            f"- **Distinct sources:** {report.total_sources_consulted}",
+            f"- **Research status:** {md(report.status.capitalize())}", "",
+            "## Executive Summary", "", md(report.executive_summary), "",
+            "## Key Findings", "",
         ]
-
-        for idx, finding in enumerate(report.findings, 1):
-            lines.append(f"{idx}. {finding}")
-        lines.append("")
-
+        if report.findings:
+            lines.extend(f"{index}. {md(ReportGenerator._finding_text(item, references))}"
+                         for index, item in enumerate(report.findings, 1))
+        else:
+            lines.append("No evidence-backed findings were produced.")
         lines.extend([
-            "## Verified Claims",
-            "",
-            "| Claim ID | Statement | Status | Confidence | References |",
-            "| :--- | :--- | :--- | :--- | :--- |"
+            "", "## Claim Assessment", "",
+            "These checks assess cited text and source relevance using deterministic heuristics. They do not establish scientific truth, clinical validity or peer review.", "",
+            "| Claim | Assessment | Supporting sources |",
+            "| :--- | :--- | :--- |",
         ])
-
         for claim in report.claims:
-            refs = ", ".join(claim.evidence_ids) if claim.evidence_ids else "None"
-            statement = claim.statement.replace("|", "\\|")
             lines.append(
-                f"| `{claim.claim_id}` | {statement} | **{claim.verification_status.upper()}** | {int(claim.confidence * 100)}% | {refs} |"
+                f"| {md(claim.statement)} | **{md(ReportGenerator.status_label(claim.verification_status))}** | "
+                f"{md(ReportGenerator._reference_text(claim.evidence_ids, references))} |"
             )
-        lines.append("")
-
-        lines.extend([
-            "## Evidence Pool",
-            ""
-        ])
-
-        for ev in report.evidence_pool:
-            loc = f" (Page {ev.page_number})" if ev.page_number else ""
-            lines.append(f"### [{ev.id}] {ev.source_title}{loc}")
-            lines.append(f"- **Type**: {ev.source_type}")
-            lines.append(f"- **Citation**: {ev.citation}")
-            if ev.doi:
-                lines.append(f"- **DOI**: [{ev.doi}](https://doi.org/{ev.doi})")
-            if ev.url:
-                lines.append(f"- **URL**: [{ev.url}]({ev.url})")
-            lines.append(f"- **Excerpt**:")
-            lines.append(f"> {ev.excerpt.strip()}")
+        lines.extend(["", "## Sources", ""])
+        if not report.evidence_pool:
+            lines.append("No sources were retrieved.")
+        for evidence in report.evidence_pool:
+            number = references[evidence.id]
+            title = md(evidence.source_title)
+            page = f" — page {evidence.page_number}" if evidence.page_number else ""
+            lines.append(f"### [{number}] {title}{page}")
+            lines.append(f"- **Type:** {md(ReportGenerator._source_type_label(evidence.source_type))}")
+            if evidence.publication_type:
+                lines.append(f"- **Publication type:** {md(evidence.publication_type)}")
+            if evidence.citation:
+                lines.append(f"- **Citation:** {md(evidence.citation)}")
+            if evidence.doi and re.fullmatch(r"10\.\d{4,9}/\S+", evidence.doi, flags=re.I):
+                doi = quote(evidence.doi, safe="/.-_")
+                lines.append(f"- **DOI:** [{md(evidence.doi)}](https://doi.org/{doi})")
+            safe_url = ReportGenerator._safe_url(evidence.url)
+            if safe_url:
+                lines.append(f"- **Source link:** [{md(safe_url)}]({quote(safe_url, safe=':/?&=#%._-+~')})")
+            if ReportGenerator._is_metadata_only(evidence):
+                lines.append("- **Evidence note:** Metadata-only record; not used as substantive claim evidence.")
+            else:
+                lines.append(f"- **Passage relevance (heuristic):** {int(evidence.relevance_score * 100)}%")
+                lines.extend(["", "> " + md(evidence.excerpt.strip()).replace("\n", "\n> ")])
             lines.append("")
-
         lines.extend([
-            "## Execution Trace",
-            "",
-            f"Total execution steps recorded: {len(report.execution_trace)}."
+            "## Method and Limitations", "",
+            f"The run used {md(report.mode.value.replace('_', ' '))} research. It recorded {len(report.execution_trace)} internal workflow steps and {report.total_retries} retry attempt(s).",
+            "Search-result snippets and bibliographic records are not full-text review. Textual support checks are heuristic and do not replace expert assessment of the original sources.",
         ])
-        for step in report.execution_trace:
-            lines.append(f"- **Step {step.step_number}** ({step.action}): `{step.details}`")
-
         return "\n".join(lines)
 
     @staticmethod
     def to_html(report: ResearchReport) -> str:
-        """Export research report to clean, responsive HTML with print-ready styling."""
+        """Create accessible responsive HTML with consistent numbered references."""
+        def esc(value) -> str:
+            return html_lib.escape(str(value if value is not None else ""), quote=True)
+
+        references = ReportGenerator.source_reference_map(report)
         date_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(report.created_at))
-
-        def badge_class(status: str) -> str:
-            st = status.lower()
-            if st == "verified":
-                return "badge-verified"
-            if st == "conflicting":
-                return "badge-conflicting"
-            return "badge-insufficient"
-
-        findings_html = "".join(f"<li>{f}</li>" for f in report.findings)
-
-        claims_rows = []
-        for c in report.claims:
-            badge = f'<span class="badge {badge_class(c.verification_status)}">{c.verification_status.upper()}</span>'
-            refs = ", ".join(f"<code>{eid}</code>" for eid in c.evidence_ids) or "None"
-            conf = f"{int(c.confidence * 100)}%"
-            claims_rows.append(f"""
-            <tr>
-                <td><code>{c.claim_id}</code></td>
-                <td>{c.statement}</td>
-                <td>{badge}</td>
-                <td>{conf}</td>
-                <td>{refs}</td>
-            </tr>
-            """)
-        claims_table_html = "".join(claims_rows)
-
-        evidence_cards = []
-        for ev in report.evidence_pool:
-            page_info = f'<span class="page-tag">Page {ev.page_number}</span>' if ev.page_number else ""
-            doi_link = f'<a href="https://doi.org/{ev.doi}" target="_blank">DOI: {ev.doi}</a>' if ev.doi else ""
-            url_link = f'<a href="{ev.url}" target="_blank">Source Link</a>' if ev.url else ""
-            meta_links = " | ".join(filter(None, [doi_link, url_link]))
-
-            evidence_cards.append(f"""
-            <div class="evidence-card">
-                <div class="evidence-header">
-                    <span class="evidence-id">[{ev.id}]</span>
-                    <strong>{ev.source_title}</strong> {page_info}
-                </div>
-                <div class="evidence-meta">
-                    <span>Source: {ev.source_type}</span>
-                    <span>Citation: {ev.citation}</span>
-                    {f'<span>{meta_links}</span>' if meta_links else ''}
-                </div>
-                <div class="evidence-excerpt">
-                    "{ev.excerpt.strip()}"
-                </div>
-            </div>
-            """)
-        evidence_html = "".join(evidence_cards)
-
-        html = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Research Report - {report.query}</title>
+        findings_html = "".join(
+            f"<li>{esc(ReportGenerator._finding_text(item, references))}</li>"
+            for item in report.findings
+        ) or "<li>No evidence-backed findings were produced.</li>"
+        claims_html = []
+        for claim in report.claims:
+            status = claim.verification_status.lower()
+            status_class = "supported" if status == "verified" else "conflict" if status == "conflicting" else "limited"
+            claims_html.append(
+                "<tr>"
+                f"<td>{esc(claim.statement)}</td>"
+                f"<td><span class='status {status_class}'>{esc(ReportGenerator.status_label(status))}</span></td>"
+                f"<td>{esc(ReportGenerator._reference_text(claim.evidence_ids, references))}</td>"
+                "</tr>"
+            )
+        source_cards = []
+        for evidence in report.evidence_pool:
+            number = references[evidence.id]
+            page = f" · Page {int(evidence.page_number)}" if evidence.page_number else ""
+            url = ReportGenerator._safe_url(evidence.url)
+            links = []
+            if evidence.doi and re.fullmatch(r"10\.\d{4,9}/\S+", evidence.doi, flags=re.I):
+                doi_url = "https://doi.org/" + quote(evidence.doi, safe="/.-_")
+                links.append(f"<a href='{esc(doi_url)}' target='_blank' rel='noopener noreferrer'>DOI</a>")
+            if url:
+                links.append(f"<a href='{esc(url)}' target='_blank' rel='noopener noreferrer'>Open source</a>")
+            if ReportGenerator._is_metadata_only(evidence):
+                detail = "<p class='note'>Metadata-only record. This source was not used as substantive claim evidence.</p>"
+            else:
+                detail = f"<blockquote>{esc(evidence.excerpt.strip())}</blockquote>"
+            source_cards.append(
+                f"<article class='source-card' id='source-{number}'>"
+                f"<h3>[{number}] {esc(evidence.source_title)}{esc(page)}</h3>"
+                f"<p class='meta'>{esc(ReportGenerator._source_type_label(evidence.source_type))}"
+                f"{(' · ' + esc(evidence.publication_type)) if evidence.publication_type else ''}"
+                f"{(' · ' + esc(evidence.citation)) if evidence.citation else ''}</p>"
+                f"<p class='links'>{' · '.join(links)}</p>{detail}</article>"
+            )
+        return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Research Report — {esc(report.query)}</title>
 <style>
-    :root {{
-        --primary: #1e3a8a;
-        --text: #1f2937;
-        --bg: #f9fafb;
-        --card-bg: #ffffff;
-        --border: #e5e7eb;
-    }}
-    body {{
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-        line-height: 1.6;
-        color: var(--text);
-        background: var(--bg);
-        margin: 0;
-        padding: 2rem;
-    }}
-    .container {{
-        max-width: 900px;
-        margin: 0 auto;
-        background: var(--card-bg);
-        padding: 2.5rem;
-        border-radius: 8px;
-        box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-    }}
-    h1 {{ color: var(--primary); margin-top: 0; font-size: 1.8rem; }}
-    h2 {{ color: #111827; border-bottom: 2px solid #f3f4f6; padding-bottom: 0.4rem; margin-top: 2rem; }}
-    .meta-bar {{
-        display: flex;
-        flex-wrap: wrap;
-        gap: 1rem;
-        background: #f3f4f6;
-        padding: 0.75rem 1rem;
-        border-radius: 6px;
-        font-size: 0.88rem;
-        margin-bottom: 1.5rem;
-    }}
-    .summary-box {{
-        background: #eff6ff;
-        border-left: 4px solid var(--primary);
-        padding: 1rem 1.25rem;
-        border-radius: 0 4px 4px 0;
-        margin-bottom: 1.5rem;
-    }}
-    table {{
-        width: 100%;
-        border-collapse: collapse;
-        margin-top: 1rem;
-        font-size: 0.9rem;
-    }}
-    th, td {{
-        border: 1px solid var(--border);
-        padding: 0.65rem 0.75rem;
-        text-align: left;
-    }}
-    th {{ background: #f9fafb; }}
-    .badge {{
-        display: inline-block;
-        padding: 0.2rem 0.5rem;
-        border-radius: 4px;
-        font-size: 0.75rem;
-        font-weight: 600;
-        letter-spacing: 0.5px;
-    }}
-    .badge-verified {{ background: #dcfce7; color: #15803d; }}
-    .badge-conflicting {{ background: #fee2e2; color: #b91c1c; }}
-    .badge-insufficient {{ background: #fef3c7; color: #b45309; }}
-    .evidence-card {{
-        border: 1px solid var(--border);
-        border-radius: 6px;
-        padding: 1rem;
-        margin-bottom: 1rem;
-        background: #fafafa;
-    }}
-    .evidence-header {{ font-size: 0.95rem; margin-bottom: 0.35rem; }}
-    .evidence-id {{ font-weight: bold; color: var(--primary); margin-right: 0.5rem; }}
-    .page-tag {{ background: #e0e7ff; color: #3730a3; padding: 0.15rem 0.4rem; border-radius: 4px; font-size: 0.78rem; font-weight: 600; }}
-    .evidence-meta {{ font-size: 0.8rem; color: #6b7280; display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.5rem; }}
-    .evidence-excerpt {{ font-size: 0.88rem; font-style: italic; background: #ffffff; padding: 0.75rem; border-radius: 4px; border-left: 3px solid #cbd5e1; }}
-    @media print {{
-        body {{ background: white; padding: 0; }}
-        .container {{ box-shadow: none; padding: 0; max-width: 100%; }}
-        h1 {{ font-size: 1.5rem; }}
-    }}
-</style>
-</head>
-<body>
-<div class="container">
-    <h1>Research Report: {report.query}</h1>
-    <div class="meta-bar">
-        <span><strong>Date:</strong> {date_str}</span>
-        <span><strong>Mode:</strong> {report.mode.value}</span>
-        <span><strong>Sources Consulted:</strong> {report.total_sources_consulted}</span>
-        <span><strong>Retries:</strong> {report.total_retries}</span>
-    </div>
-
-    <h2>Executive Summary</h2>
-    <div class="summary-box">
-        {report.executive_summary}
-    </div>
-
-    <h2>Key Findings</h2>
-    <ol>
-        {findings_html}
-    </ol>
-
-    <h2>Verified Claims</h2>
-    <table>
-        <thead>
-            <tr>
-                <th>ID</th>
-                <th>Assertion / Claim</th>
-                <th>Status</th>
-                <th>Confidence</th>
-                <th>Evidence Reference</th>
-            </tr>
-        </thead>
-        <tbody>
-            {claims_table_html}
-        </tbody>
-    </table>
-
-    <h2>Evidence Pool</h2>
-    {evidence_html}
-</div>
-</body>
-</html>"""
-        return html
+:root{{--ink:#172033;--muted:#64748b;--line:#e2e8f0;--primary:#24448f;--paper:#fff;--wash:#f6f8fc}}
+*{{box-sizing:border-box}}body{{margin:0;background:var(--wash);color:var(--ink);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}}
+main{{max-width:940px;margin:32px auto;padding:40px;background:var(--paper);border:1px solid var(--line);border-radius:14px}}
+h1{{font-size:30px;line-height:1.25;color:var(--primary);margin:0 0 16px}}h2{{font-size:21px;margin:32px 0 12px;padding-bottom:7px;border-bottom:1px solid var(--line)}}
+.meta{{color:var(--muted);font-size:13px}}.summary{{padding:18px 20px;background:#eff5ff;border-left:4px solid var(--primary);border-radius:0 9px 9px 0}}
+li{{margin:10px 0}}table{{width:100%;border-collapse:collapse;margin:12px 0 24px}}th,td{{padding:12px;text-align:left;vertical-align:top;border:1px solid var(--line)}}th{{background:#f8fafc}}
+.status{{font-size:11px;font-weight:700;padding:4px 7px;border-radius:5px}}.supported{{background:#e8f7ed;color:#17633a}}.conflict{{background:#ffeded;color:#9c2424}}.limited{{background:#fff5dd;color:#855410}}
+.source-card{{border:1px solid var(--line);border-radius:9px;padding:16px;margin:12px 0;break-inside:avoid}}.source-card h3{{font-size:16px;margin:0 0 4px}}.source-card .meta{{margin:4px 0 8px}}.links a{{color:var(--primary)}}blockquote{{margin:10px 0 0;padding:12px 15px;background:#f8fafc;border-left:3px solid #cbd5e1;font-style:normal}}.note{{font-size:13px;color:var(--muted)}}
+@media(max-width:680px){{main{{margin:0;padding:22px;border:0;border-radius:0}}h1{{font-size:24px}}table{{display:block;overflow-x:auto}}}}
+@media print{{body{{background:white}}main{{max-width:none;margin:0;padding:0;border:0}}.source-card{{break-inside:avoid}}a{{color:inherit;text-decoration:none}}}}
+</style></head><body><main>
+<h1>Research Report: {esc(report.query)}</h1>
+<p class="meta">{esc(date_str)} · {esc(report.mode.value.replace('_',' ').title())} · Research topic: {esc(report.research_topic or report.query)} · {report.total_sources_consulted} distinct sources · {report.total_retries} retries</p>
+<h2>Executive Summary</h2><div class="summary">{esc(report.executive_summary)}</div>
+<h2>Key Findings</h2><ol>{findings_html}</ol>
+<h2>Claim Assessment</h2><p class="meta">These checks assess cited text using deterministic heuristics. They are not scientific validation or peer review.</p>
+<table><thead><tr><th>Claim</th><th>Assessment</th><th>Supporting sources</th></tr></thead><tbody>{''.join(claims_html)}</tbody></table>
+<h2>Sources</h2>{''.join(source_cards)}
+<h2>Method and Limitations</h2><p>The run used {esc(report.mode.value.replace('_',' '))} research and recorded {len(report.execution_trace)} internal workflow steps. Search snippets and bibliographic metadata are not substitutes for reviewing full source documents. Text matching does not prove scientific truth.</p>
+</main></body></html>"""
 
     @staticmethod
     def to_pdf(report: ResearchReport, output_path: str) -> str:
-        """Export research report to standard PDF file using ReportLab."""
-        from reportlab.lib.pagesizes import letter
+        """Create a paginated PDF with source cards kept together across pages."""
         from reportlab.lib import colors
-        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib.pagesizes import letter
+        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+        from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+        def pdf_text(value) -> str:
+            return xml_escape(str(value if value is not None else "")).replace("\n", "<br/>")
 
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-
-        doc = SimpleDocTemplate(
-            output_path,
-            pagesize=letter,
-            rightMargin=40,
-            leftMargin=40,
-            topMargin=40,
-            bottomMargin=40
-        )
-
+        doc = SimpleDocTemplate(output_path, pagesize=letter, rightMargin=42, leftMargin=42, topMargin=48, bottomMargin=48)
         styles = getSampleStyleSheet()
-        title_style = ParagraphStyle(
-            'DocTitle',
-            parent=styles['Heading1'],
-            fontSize=18,
-            leading=22,
-            textColor=colors.HexColor('#1e3a8a'),
-            spaceAfter=10
-        )
-        heading_style = ParagraphStyle(
-            'SectionHeading',
-            parent=styles['Heading2'],
-            fontSize=14,
-            leading=18,
-            textColor=colors.HexColor('#111827'),
-            spaceBefore=14,
-            spaceAfter=6
-        )
-        body_style = ParagraphStyle(
-            'Body',
-            parent=styles['Normal'],
-            fontSize=10,
-            leading=14,
-            textColor=colors.HexColor('#1f2937')
-        )
-        quote_style = ParagraphStyle(
-            'Quote',
-            parent=body_style,
-            fontName='Helvetica-Oblique',
-            leftIndent=15,
-            rightIndent=15,
-            textColor=colors.HexColor('#4b5563')
-        )
-
-        story = []
-
-        # Title and metadata
-        story.append(Paragraph(f"Research Report: {report.query}", title_style))
+        title = ParagraphStyle("ReportTitle", parent=styles["Title"], fontSize=19, leading=24, alignment=0,
+                               textColor=colors.HexColor("#24448f"), spaceAfter=12)
+        heading = ParagraphStyle("ReportHeading", parent=styles["Heading2"], fontSize=13, leading=17,
+                                 textColor=colors.HexColor("#172033"), spaceBefore=15, spaceAfter=7, keepWithNext=True)
+        body = ParagraphStyle("ReportBody", parent=styles["BodyText"], fontSize=9.5, leading=13, spaceAfter=5)
+        meta = ParagraphStyle("ReportMeta", parent=body, fontSize=8.5, textColor=colors.HexColor("#64748b"))
+        quote_style = ParagraphStyle("ReportQuote", parent=body, leftIndent=12, rightIndent=8,
+                               backColor=colors.HexColor("#f8fafc"), borderColor=colors.HexColor("#cbd5e1"),
+                               borderWidth=0, borderPadding=7)
+        references = ReportGenerator.source_reference_map(report)
         date_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(report.created_at))
-        meta_text = (
-            f"<b>Date:</b> {date_str} | <b>Mode:</b> {report.mode.value} | "
-            f"<b>Sources:</b> {report.total_sources_consulted} | <b>Retries:</b> {report.total_retries}"
-        )
-        story.append(Paragraph(meta_text, body_style))
-        story.append(Spacer(1, 12))
-
-        # Executive Summary
-        story.append(Paragraph("Executive Summary", heading_style))
-        story.append(Paragraph(report.executive_summary, body_style))
-        story.append(Spacer(1, 10))
-
-        # Key Findings
-        story.append(Paragraph("Key Findings", heading_style))
-        for idx, finding in enumerate(report.findings, 1):
-            story.append(Paragraph(f"<b>{idx}.</b> {finding}", body_style))
-            story.append(Spacer(1, 4))
-        story.append(Spacer(1, 8))
-
-        # Verified Claims Table
-        story.append(Paragraph("Verified Claims", heading_style))
-        table_data = [["ID", "Claim Statement", "Status", "Confidence"]]
-        for c in report.claims:
+        story = [
+            Paragraph(f"Research Report: {pdf_text(report.query)}", title),
+            Paragraph(f"{pdf_text(date_str)} · {pdf_text(report.mode.value.replace('_',' ').title())} · "
+                      f"Research topic: {pdf_text(report.research_topic or report.query)} · "
+                      f"{report.total_sources_consulted} distinct sources · {report.total_retries} retries", meta),
+            Paragraph("Executive Summary", heading),
+            Paragraph(pdf_text(report.executive_summary), body),
+            Paragraph("Key Findings", heading),
+        ]
+        if report.findings:
+            for index, finding in enumerate(report.findings, 1):
+                story.append(Paragraph(f"<b>{index}.</b> {pdf_text(ReportGenerator._finding_text(finding, references))}", body))
+        else:
+            story.append(Paragraph("No evidence-backed findings were produced.", body))
+        story.extend([
+            Paragraph("Claim Assessment", heading),
+            Paragraph("These checks assess cited text using deterministic heuristics. They are not scientific validation or peer review.", meta),
+        ])
+        table_data = [["Claim", "Assessment", "Sources"]]
+        for claim in report.claims:
             table_data.append([
-                c.claim_id,
-                Paragraph(c.statement, body_style),
-                c.verification_status.upper(),
-                f"{int(c.confidence * 100)}%"
+                Paragraph(pdf_text(claim.statement), body),
+                Paragraph(pdf_text(ReportGenerator.status_label(claim.verification_status)), body),
+                Paragraph(pdf_text(ReportGenerator._reference_text(claim.evidence_ids, references)), body),
             ])
-
-        claims_table = Table(table_data, colWidths=[55, 330, 85, 60])
-        claims_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#f3f4f6')),
-            ('TEXTCOLOR', (0, 0), (-1, 0), colors.HexColor('#111827')),
-            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, -1), 9),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-            ('TOPPADDING', (0, 0), (-1, -1), 6),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#e5e7eb')),
-            ('VALIGN', (0, 0), (-1, -1), 'TOP')
-        ]))
-        story.append(claims_table)
-        story.append(Spacer(1, 14))
-
-        # Evidence Passages
-        story.append(Paragraph("Evidence Pool", heading_style))
-        for ev in report.evidence_pool[:8]:
-            page_str = f", Page {ev.page_number}" if ev.page_number else ""
-            ev_title = f"<b>[{ev.id}]</b> {ev.source_title}{page_str} (<i>{ev.source_type}</i>)"
-            story.append(Paragraph(ev_title, body_style))
-            story.append(Paragraph(f'"{ev.excerpt.strip()}"', quote_style))
-            story.append(Spacer(1, 6))
-
+        if len(table_data) > 1:
+            table = Table(table_data, colWidths=[285, 128, 100], repeatRows=1, hAlign="LEFT")
+            table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef2f8")),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 8),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#dbe2ec")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ]))
+            story.append(table)
+        story.append(Paragraph("Sources", heading))
+        for evidence in report.evidence_pool:
+            number = references[evidence.id]
+            page = f" · Page {int(evidence.page_number)}" if evidence.page_number else ""
+            block = [Paragraph(f"<b>[{number}] {pdf_text(evidence.source_title)}{pdf_text(page)}</b>", body)]
+            source_meta = [ReportGenerator._source_type_label(evidence.source_type)]
+            if evidence.publication_type:
+                source_meta.append(evidence.publication_type)
+            if evidence.citation:
+                source_meta.append(evidence.citation)
+            block.append(Paragraph(pdf_text(" · ".join(source_meta)), meta))
+            safe_url = ReportGenerator._safe_url(evidence.url)
+            if safe_url:
+                block.append(Paragraph(f'<link href="{pdf_text(safe_url)}" color="#24448f">Open source</link>', meta))
+            if evidence.doi and re.fullmatch(r"10\.\d{4,9}/\S+", evidence.doi, flags=re.I):
+                doi_url = "https://doi.org/" + quote(evidence.doi, safe="/.-_")
+                block.append(Paragraph(f'<link href="{pdf_text(doi_url)}" color="#24448f">DOI: {pdf_text(evidence.doi)}</link>', meta))
+            if ReportGenerator._is_metadata_only(evidence):
+                block.append(Paragraph("Metadata-only record; not used as substantive claim evidence.", meta))
+            else:
+                block.append(Paragraph(pdf_text(evidence.excerpt.strip()), quote_style))
+            block.append(Spacer(1, 7))
+            story.append(KeepTogether(block))
+        story.extend([
+            Paragraph("Method and Limitations", heading),
+            Paragraph(
+                f"The run used {pdf_text(report.mode.value.replace('_',' '))} research. "
+                "Search-result snippets and bibliographic records are not full-text review. "
+                "Textual support checks are heuristic and do not establish scientific truth or peer review.", body
+            ),
+        ])
         doc.build(story)
         return output_path

@@ -1,8 +1,11 @@
-"""arXiv Atom and Crossref REST adapters. No API keys required."""
+"""arXiv, Crossref, local SearXNG, and optional legacy Tavily adapters."""
+import hashlib
 import html
 import json
+import os
 import re
-from urllib.parse import quote
+from pathlib import Path
+from urllib.parse import quote, urlsplit
 import xml.etree.ElementTree as ET
 
 from .http import ToolFailure
@@ -70,7 +73,7 @@ def parse_crossref_item(item):
     journal = item.get("container-title") or []
     return Paper("doi:" + doi, clean(titles[0]), authors, date, "crossref",
                  item.get("URL") or "https://doi.org/" + doi, doi,
-                 clean(item.get("abstract")) or None, pdf, clean(journal[0]) if journal else None)
+                 clean(item.get("abstract")) or None, pdf, clean(journal[0]) if journal else None, item.get("type"))
 
 
 class ArxivProvider:
@@ -114,3 +117,164 @@ class CrossrefProvider:
             return parse_crossref_item(self._request("/" + quote(doi, safe="")))
         except (KeyError, ValueError, TypeError, AttributeError) as exc:
             raise ToolFailure("invalid_response", "Invalid Crossref DOI record", "crossref") from exc
+
+
+def _tavily_key_from_environment():
+    """Read a key from env or the ignored project-root .env file."""
+    key = os.getenv("TAVILY_API_KEY", "").strip()
+    if key:
+        return key
+    env_path = Path(__file__).resolve().parents[2] / ".env"
+    try:
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        candidate = line.strip()
+        if not candidate or candidate.startswith("#"):
+            continue
+        if candidate.startswith("export "):
+            candidate = candidate[7:].strip()
+        name, separator, value = candidate.partition("=")
+        if separator and name.strip() == "TAVILY_API_KEY":
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+                value = value[1:-1]
+            return value or None
+    return None
+
+
+def parse_tavily_results(payload):
+    """Convert Tavily snippets to source-linked web Paper records."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("results", []), list):
+        raise ToolFailure("invalid_response", "Tavily returned an invalid results list", "web")
+    papers = []
+    for item in payload.get("results", []):
+        if not isinstance(item, dict):
+            continue
+        title = clean(item.get("title"))
+        url = str(item.get("url") or "").strip()
+        excerpt = clean(item.get("content"))
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            continue
+        if (
+            not title or not excerpt
+            or parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            continue
+        digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
+        published = item.get("published_date")
+        papers.append(Paper(
+            paper_id=f"web:{digest}", title=title, authors=[],
+            published=str(published) if published else None,
+            source="web", url=url, abstract=excerpt[:1600],
+        ))
+    return papers
+
+
+class SearXNGProvider:
+    """General web search through this user's local SearXNG instance."""
+
+    def __init__(self, http, base_url=None):
+        self.http = http
+        configured = base_url or os.getenv("SEARXNG_BASE_URL", "http://127.0.0.1:18888")
+        if "://" not in configured:
+            configured = "http://" + configured
+        parsed = urlsplit(configured)
+        if (
+            parsed.scheme != "http"
+            or parsed.hostname not in {"localhost", "127.0.0.1", "::1"}
+            or parsed.username or parsed.password
+            or parsed.path not in ("", "/")
+            or parsed.query or parsed.fragment
+        ):
+            raise ValueError("SearXNG must use a local HTTP loopback URL")
+        try:
+            port = parsed.port or 8888
+        except ValueError as exc:
+            raise ValueError("SearXNG URL contains an invalid port") from exc
+        if not 1 <= port <= 65535:
+            raise ValueError("SearXNG URL contains an invalid port")
+        host = parsed.hostname
+        authority = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+        self.base_url = f"http://{authority}"
+
+    def is_configured(self):
+        # The endpoint is always local; readiness is reported separately by the runtime manager.
+        return True
+
+    def search(self, query, limit):
+        if not isinstance(query, str) or not query.strip():
+            raise ToolFailure("invalid_input", "A non-empty web search query is required", "web")
+        try:
+            payload = json.loads(self.http.read(
+                self.base_url + "/search",
+                source="searxng",
+                params={
+                    "q": query.strip()[:2000],
+                    "format": "json",
+                    "language": "en",
+                    "safesearch": 1,
+                },
+                max_bytes=4 * 1024 * 1024,
+            ))
+        except (ValueError, TypeError) as exc:
+            raise ToolFailure("invalid_response", "Local SearXNG returned invalid JSON", "web") from exc
+        if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
+            raise ToolFailure("invalid_response", "Local SearXNG returned an invalid results list", "web")
+        results = []
+        for item in payload["results"][: min(max(int(limit), 1), 20)]:
+            if not isinstance(item, dict):
+                continue
+            published = item.get("publishedDate") or item.get("published_date")
+            results.append({
+                "title": item.get("title"),
+                "url": item.get("url"),
+                "content": item.get("content") or item.get("description") or "",
+                "published_date": published,
+            })
+        return parse_tavily_results({"results": results})
+
+
+class TavilyProvider:
+    """General web search via Tavily; results are snippets, not full-page text."""
+
+    endpoint = "https://api.tavily.com/search"
+
+    def __init__(self, http):
+        self.http = http
+
+    def is_configured(self):
+        return bool(_tavily_key_from_environment())
+
+    def search(self, query, limit):
+        api_key = _tavily_key_from_environment()
+        if not api_key:
+            raise ToolFailure(
+                "missing_api_key",
+                "General web search is not configured. Add TAVILY_API_KEY to the project's .env file.",
+                "web",
+            )
+        if not isinstance(query, str) or not query.strip():
+            raise ToolFailure("invalid_input", "A non-empty web search query is required", "web")
+        payload = {
+            "query": query.strip()[:2000],
+            "search_depth": "basic",
+            "max_results": min(max(int(limit), 1), 20),
+            "topic": "general",
+            "include_published_date": True,
+            "include_answer": False,
+            "include_raw_content": False,
+            "safe_search": True,
+            "language": "en",
+        }
+        data = self.http.post_json(
+            self.endpoint, source="web", payload=payload,
+            headers={"Authorization": f"Bearer {api_key}"},
+        )
+        return parse_tavily_results(data)

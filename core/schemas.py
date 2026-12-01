@@ -13,7 +13,6 @@ import time
 class ResearchMode(str, Enum):
     ONLINE = "online"                # Web APIs (arXiv + Crossref)
     OFFLINE_MAC = "offline_mac"      # Local PDF extraction and page-referenced analysis
-    ANDROID_DEVICE = "android_device"# On-device lightweight AI prototype
     HYBRID = "hybrid"                # Combines local PDFs and online scientific indexes
 
 
@@ -39,13 +38,14 @@ class SubTask(BaseModel):
 class Evidence(BaseModel):
     id: str
     source_title: str
-    source_type: str  # "arxiv", "crossref", "local_pdf", "android_cache"
+    source_type: str  # "web", "arxiv", "crossref", "local_pdf", or "deep_pdf_chunk"
     citation: str     # e.g., "arXiv:2401.1234", "DOI:10.1145/...", "sample.pdf, Page 2"
     excerpt: str      # Exact relevant snippet
     page_number: Optional[int] = None
     page_label: Optional[str] = None
     url: Optional[str] = None
     doi: Optional[str] = None
+    publication_type: Optional[str] = None
     relevance_score: float = 1.0
 
 
@@ -66,6 +66,7 @@ class ExecutionLog(BaseModel):
 
 class ResearchReport(BaseModel):
     query: str
+    research_topic: Optional[str] = None
     mode: ResearchMode
     status: str = "completed"
     executive_summary: str
@@ -76,3 +77,4 @@ class ResearchReport(BaseModel):
     total_sources_consulted: int
     total_retries: int
     created_at: float = Field(default_factory=time.time)
+    history_id: Optional[str] = None

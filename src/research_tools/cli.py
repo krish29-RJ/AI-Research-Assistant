@@ -22,9 +22,9 @@ def main(argv=None):
     extract.add_argument("--paper-id")
     download = commands.add_parser("download", help="Download an accessible public PDF URL")
     download.add_argument("url")
-    download.add_argument("--directory", default="data/pdfs")
+    download.add_argument("--directory", default=None)
     args = parser.parse_args(argv)
-    with ResearchClient(email=args.email, download_dir=getattr(args, "directory", "data/pdfs")) as client:
+    with ResearchClient(email=args.email, download_dir=getattr(args, "directory", None)) as client:
         if args.command == "search":
             result = client.search(args.query, sources=("arxiv", "crossref") if args.source == "all" else (args.source,), limit=args.limit)
         elif args.command == "doi":

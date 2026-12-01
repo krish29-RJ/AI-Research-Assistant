@@ -1,0 +1,2 @@
+# Python backend bundling toolchain.
+PyInstaller==6.22.3

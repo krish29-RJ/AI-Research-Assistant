@@ -12,14 +12,13 @@
    - `flutter_ui/lib/main.dart`: Application entrypoint using Material 3 styling.
    - `flutter_ui/lib/models/research_models.dart`: Type-safe Dart models corresponding to backend schemas (`ResearchReport`, `Claim`, `Evidence`, `SubTask`).
    - `flutter_ui/lib/services/api_service.dart`: HTTP REST integration with the Python backend (`/api/health`, `/api/research/plan`, `/api/research/run`, `/api/research/export`).
-   - `flutter_ui/lib/services/android_channel.dart`: Flutter MethodChannel contract (`com.research.agent/ai` -> `runOnDeviceLLM`) for Android edge inference.
-   - `flutter_ui/lib/screens/home_screen.dart`: Mode selector (Online, Offline Mac, Android On-Device, Hybrid), query input, PDF document upload, and subtask preview.
-   - `flutter_ui/lib/screens/results_screen.dart`: Executive summary card, numbered findings, verified claims table with status badges (`VERIFIED`, `CONFLICTING`, `INSUFFICIENT`), evidence pool browser with physical page numbers, and one-click report export.
+   - `flutter_ui/lib/screens/home_screen.dart`: Mode selector (Online, Offline, Hybrid), query input, PDF document upload, subtask preview, and saved research history.
+   - `flutter_ui/lib/screens/results_screen.dart`: Executive summary card, numbered findings, claim assessment with cautious status labels (`TEXTUALLY SUPPORTED (HEURISTIC)`, `POSSIBLE CONFLICT`, `INSUFFICIENT EVIDENCE`), evidence pool browser with physical page numbers, and one-click report export.
 
 2. **Self-Contained Embedded Desktop Interface (`ui/index.html`)**:
    - Served directly by FastAPI at `http://127.0.0.1:8000/`.
    - Requires zero external dependencies or internet connection to run locally on macOS.
-   - Replicates all screens: query configuration, mode selection, PDF upload, live execution progress, claim verification badges, evidence excerpt inspection, and report downloading.
+   - Replicates all screens: query configuration, mode selection, PDF upload, live execution progress, saved research history, evidence excerpt inspection, and report downloading.
 
 3. **Multi-Format Report Generation Engine (`core/report_generator.py`)**:
    - **Markdown (`.md`)**: Academic markdown report with metadata, executive summary, findings, claim verification tables, and evidence references.

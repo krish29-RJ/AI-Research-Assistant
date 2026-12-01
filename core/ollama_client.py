@@ -7,8 +7,10 @@ and intelligent fallback heuristics when the Ollama daemon is offline.
 
 import json
 import logging
+import os
 import urllib.request
 import urllib.error
+from urllib.parse import urlparse
 from typing import Dict, Any, Optional
 
 logger = logging.getLogger(__name__)
@@ -17,14 +19,31 @@ logger = logging.getLogger(__name__)
 class OllamaClient:
     def __init__(
         self,
-        base_url: str = "http://localhost:11434",
-        model: str = "llama3.2:latest",
-        timeout_sec: int = 30
+        base_url: Optional[str] = None,
+        model: Optional[str] = None,
+        timeout_sec: Optional[int] = None
     ):
-        self.base_url = base_url.rstrip("/")
-        self.model = model
-        self.timeout_sec = timeout_sec
+        self.base_url = (base_url or os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")).rstrip("/")
+        parsed_url = urlparse(self.base_url)
+        if (
+            parsed_url.scheme != "http"
+            or parsed_url.hostname not in {"localhost", "127.0.0.1", "::1"}
+            or parsed_url.username
+            or parsed_url.password
+            or parsed_url.path not in ("", "/")
+            or parsed_url.query
+            or parsed_url.fragment
+        ):
+            raise ValueError("Ollama must use a local HTTP endpoint (localhost, 127.0.0.1, or ::1).")
+        self.model = model or os.getenv("OLLAMA_MODEL", "qwen3.5:9b")
+        self.timeout_sec = timeout_sec or int(os.getenv("OLLAMA_TIMEOUT_SEC", "180"))
+        self.num_predict = int(os.getenv("OLLAMA_NUM_PREDICT", "1024"))
+        if self.timeout_sec < 1:
+            raise ValueError("timeout_sec must be a positive number")
+        if not 1 <= self.num_predict <= 4096:
+            raise ValueError("OLLAMA_NUM_PREDICT must be between 1 and 4096")
         self._is_online: Optional[bool] = None
+        self._model_available: Optional[bool] = None
 
     def check_health(self) -> Dict[str, Any]:
         """Check if local Ollama daemon is accessible and list loaded models."""
@@ -35,17 +54,24 @@ class OllamaClient:
                 data = json.loads(resp.read().decode("utf-8"))
                 models = [m.get("name") for m in data.get("models", [])]
                 self._is_online = True
+                available = self.model in models or any(
+                    name.split(":")[0] == self.model.split(":")[0] for name in models
+                )
+                self._model_available = available
                 return {
                     "online": True,
                     "available_models": models,
-                    "active_model": self.model
+                    "active_model": self.model,
+                    "model_available": available
                 }
         except Exception as e:
             self._is_online = False
+            self._model_available = False
             return {
                 "online": False,
                 "available_models": [],
                 "active_model": self.model,
+                "model_available": False,
                 "error": str(e)
             }
 
@@ -54,7 +80,7 @@ class OllamaClient:
         Generate completion using Ollama.
         If Ollama is offline, falls back to a deterministic semantic responder.
         """
-        if self._is_online is False:
+        if self._is_online is False or self._model_available is False:
             return self._fallback_generate(prompt, json_format)
 
         url = f"{self.base_url}/api/generate"
@@ -62,8 +88,10 @@ class OllamaClient:
             "model": self.model,
             "prompt": prompt,
             "stream": False,
+            "think": False,
             "options": {
-                "temperature": 0.2
+                "temperature": 0.2,
+                "num_predict": self.num_predict,
             }
         }
         if system:
@@ -132,10 +160,6 @@ class OllamaClient:
 
         # Handle Synthesis Prompt
         if any(k in prompt_lower for k in ["synthesize", "findings", "evidence", "summary"]):
-            return (
-                "Based on the analyzed scientific literature, key findings indicate significant "
-                "methodological advancements and empirical validation in the target domain. "
-                "The documented citations substantiate the core technological claims."
-            )
+            return "Local Ollama is unavailable; use only the supplied source excerpts and label synthesis as extractive."
 
-        return "Local fallback response: Ollama server is offline. Completed analysis with rule-based pipeline."
+        return "Local Ollama is unavailable; no model-generated conclusion was produced."

@@ -1,0 +1,68 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:ai_research_assistant/services/backend_process_service.dart';
+
+void main() {
+  test('starts the backend locally and stops the child process', () async {
+    final current = Directory.current.absolute;
+    final projectRoot =
+        await File('${current.path}${Platform.pathSeparator}pyproject.toml')
+                .exists()
+            ? current
+            : current.parent;
+    expect(
+      await File('${projectRoot.path}${Platform.pathSeparator}pyproject.toml')
+          .exists(),
+      isTrue,
+      reason:
+          'This integration test expects to run inside the checked-out project.',
+    );
+
+    final supportDirectory =
+        await Directory.systemTemp.createTemp('ara-runtime-test-');
+    final runtime = BackendProcessService(
+      supportDirectory: supportDirectory,
+      searchRoot: projectRoot,
+      startupTimeout: const Duration(seconds: 35),
+    );
+    late final int port;
+
+    try {
+      final connection = await runtime.start();
+      port = connection.port;
+      expect(runtime.isRunning, isTrue);
+      expect(port, inInclusiveRange(1, 65535));
+
+      final response = await http.get(
+        Uri.parse('http://127.0.0.1:$port/api/runtime/health'),
+      );
+      expect(response.statusCode, 200);
+      expect(response.body, contains('"status":"ready"'));
+      expect(response.body, contains('"parent_process_supervision":true'));
+
+      final storedDatabase = File(
+        '${supportDirectory.path}${Platform.pathSeparator}AIResearchAssistant'
+        '${Platform.pathSeparator}research_history.sqlite3',
+      );
+      expect(await storedDatabase.exists(), isTrue,
+          reason:
+              'The backend should use the app-specific data directory supplied by Flutter.');
+    } finally {
+      await runtime.stop();
+      await supportDirectory.delete(recursive: true);
+    }
+
+    expect(runtime.isRunning, isFalse);
+    final client = HttpClient();
+    try {
+      await expectLater(
+        client.getUrl(Uri.parse('http://127.0.0.1:$port/api/runtime/health')),
+        throwsA(anything),
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }, timeout: const Timeout(Duration(seconds: 60)));
+}

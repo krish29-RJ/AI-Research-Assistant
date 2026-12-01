@@ -3,7 +3,7 @@ AI Research Assistant - Main Entrypoint
 Second Stage: Agent Logic & Backend (Shivansh Goel)
 
 Supports:
-- CLI mode for online research, offline Mac PDF analysis, and Android prototype
+- CLI mode for online research, offline Mac PDF analysis, and hybrid research
 - Server mode for Flutter desktop/mobile GUI connection (FastAPI)
 """
 
@@ -38,9 +38,10 @@ def run_cli(args):
     for idx, f in enumerate(report.findings, 1):
         print(f"  {idx}. {f}")
 
-    print(f"\n--- Verified Claims ({len(report.claims)}) ---")
+    print(f"\n--- Claim Evidence Checks ({len(report.claims)}) ---")
+    print("These are heuristic citation/text checks, not proof of scientific truth or source reliability.")
     for c in report.claims:
-        print(f"  [{c.claim_id}] [{c.verification_status.upper()}] (Confidence: {int(c.confidence * 100)}%): {c.statement}")
+        print(f"  [{c.claim_id}] [{ReportGenerator.status_label(c.verification_status)}] (Confidence: {int(c.confidence * 100)}%): {c.statement}")
         print(f"    Evidence IDs: {', '.join(c.evidence_ids)}")
 
     print(f"\n--- Evidence Pool ({len(report.evidence_pool)}) ---")
@@ -75,7 +76,7 @@ def run_cli(args):
 def main():
     parser = argparse.ArgumentParser(description="AI Research Assistant - Autonomous Academic Agent")
     parser.add_argument("--query", "-q", type=str, help="Research query or topic")
-    parser.add_argument("--mode", "-m", choices=["online", "offline_mac", "android_device", "hybrid"], default="online")
+    parser.add_argument("--mode", "-m", choices=["online", "offline_mac", "hybrid"], default="online")
     parser.add_argument("--pdf", type=str, help="Path to local PDF for offline analysis")
     parser.add_argument("--no-deep-extract", action="store_true", help="Skip deep full-text PDF download and extraction")
     parser.add_argument("--output", "-o", type=str, help="Output JSON report path")

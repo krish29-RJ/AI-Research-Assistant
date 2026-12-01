@@ -9,8 +9,8 @@ thread/process rather than block its event loop. Use a context manager or call
 
 | Operation | Inputs | Result payload |
 | --- | --- | --- |
-| `ResearchClient(email=None, timeout=30, retries=2, download_dir="data/pdfs")` | Optional real contact email; positive per-read timeout in seconds; 0-5 retries | Client instance |
-| `client.search(query, sources=("arxiv", "crossref"), limit=5)` | Nonempty query up to 2000 characters; selected providers; 1-100 results per provider | Deduplicated `papers` |
+| `ResearchClient(email=None, timeout=30, retries=2, download_dir=None, searxng_base_url=None)` | Optional contact email; positive timeout; 0-5 retries; local PDF folder; optional loopback SearXNG URL | Client instance |
+| client.search(query, sources=(arxiv, crossref, web), limit=5) | Nonempty query up to 2000 characters; selected providers; 1-100 results per provider (SearXNG output is capped at 20) | Deduplicated papers |
 | `client.lookup_doi(doi)` | DOI or `https://doi.org/...` URL | One `Paper` on success |
 | `client.download_pdf(paper=None, url=None, max_bytes=52428800)` | `Paper.pdf_url` or explicit public HTTP(S) URL | Absolute downloaded `path` |
 | `client.extract_pdf(path, **options)` | Local file; no network | `document` |
@@ -109,3 +109,112 @@ during streaming are surfaced so the backend can retry the whole operation.
 PDF downloads use size limits, header checks and atomic file replacement;
 temporary files are removed on failure. URL validation blocks obvious private
 destinations and checks redirects; it is not a complete network isolation layer.
+
+
+## Local research history API
+
+Completed runs submitted to `POST /api/research/run` are saved automatically
+to the local application-data directory (in development this remains
+`data/research_history.sqlite3`; packaged builds use the per-user application
+support directory). Override it with `AI_RESEARCH_ASSISTANT_DATA_DIR` or the
+more specific `RESEARCH_HISTORY_DB`. The
+database stores the complete structured report, including evidence excerpts,
+claims, citations, and execution trace. It stays on the local machine.
+
+| Endpoint | Method | Purpose |
+| --- | --- | --- |
+| `/api/research/history?query=<text>&limit=50` | GET | List newest saved report metadata; optional query search; limit 1-100 |
+| `/api/research/history/{id}` | GET | Retrieve a complete saved `ResearchReport` |
+| `/api/research/history/{id}` | DELETE | Permanently delete one saved report |
+
+The report response includes `history_id`. Reopened reports can be exported
+again using `POST /api/research/export`. Deleting a history item removes the
+report snapshot from SQLite; it does not delete the original uploaded PDF or
+downloaded source PDF.
+
+
+## Research relevance pipeline
+
+The research agent normalizes user instructions into a concise search topic.
+In Hybrid mode it extracts a topic from the uploaded PDF and uses that same
+topic for local passage retrieval and both academic providers (arXiv and
+Crossref). Provider results are ranked using normalized term coverage in the
+paper title and abstract. Results below the relevance threshold (0.70) and
+Crossref component records such as standalone figures are excluded before
+they enter the evidence pool.
+
+Execution traces include search_results_filtered and no_relevant_sources
+events so rejected records are inspectable. A successful provider response
+with no relevant records is not treated as a successful research result. The
+report includes research_topic; claim verification separately checks the
+cited academic source against that topic before checking text overlap and
+polarity. These are heuristic retrieval/verification safeguards, not peer
+review or proof of scientific validity. Crossref DOI registration alone does
+not imply that a record is peer reviewed.
+
+## General web search (Online Mode)
+
+Online Mode uses the user's own local SearXNG service for general web search,
+in addition to the arXiv and Crossref scholarly providers. The app's search
+adapter accepts only `http://localhost`, `http://127.0.0.1`, or `http://[::1]`
+endpoints. Its default address is `http://127.0.0.1:18888`; a different local
+loopback port can be configured with `SEARXNG_BASE_URL`.
+
+The desktop device compatibility screen lets the user inspect, explicitly
+approve, and install the pinned SearXNG source revision and its dependencies
+into the per-user application-data folder. After installation, the local
+backend starts it on loopback when needed. The search adapter requests
+`GET /search` with `format=json`; the local settings enable JSON output.
+Results retain their title, URL, optional publication date and result snippet.
+Snippets are not full-page extraction and general web pages are not treated as
+peer-reviewed publications. Online search requires an internet connection for
+SearXNG's external search engines; the SearXNG service itself runs locally.
+
+Private PDFs, research history and local model requests are not uploaded to a
+hosted SearXNG instance or an application cloud backend. If local SearXNG is
+not installed or cannot start, its status is shown as unavailable; academic
+arXiv/Crossref retrieval and offline PDF analysis remain separate capabilities.
+The old Tavily provider adapter remains only as a legacy optional implementation
+and is not the default general-web provider.
+
+See [`SEARXNG_LOCAL_RUNTIME.md`](SEARXNG_LOCAL_RUNTIME.md) for install, runtime,
+privacy, platform and support limitations.
+
+
+## Local Ollama runtime management
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/runtime/ollama` | Inspect the local Ollama installation and API state |
+| POST | `/api/runtime/ollama/start` | Reuse an existing service or start a locally installed `ollama serve` process |
+| POST | `/api/runtime/ollama/stop` | Stop only a process created by this app |
+
+These routes do not install or upgrade Ollama, and do not download or delete models. Ollama services already running independently are reused and left running when the desktop app closes. Missing installations are directed to `https://ollama.com/download` for user-controlled installation.
+
+
+## Local Ollama model downloads
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/runtime/models` | List the approved model catalogue, locally installed models, available RAM and best-known Ollama storage space |
+| POST | `/api/runtime/models/pull` | Start an allowlisted model pull; requires `{"model":"qwen3.5:2b","approved":true}` |
+| GET | `/api/runtime/models/pull/current` | Current or most recent in-memory download job |
+| GET | `/api/runtime/models/pull/{job_id}` | Read streamed pull progress/result |
+| POST | `/api/runtime/models/pull/{job_id}/cancel` | Pause/cancel an active pull; request the same tag again to let Ollama resume |
+
+A model pull is never triggered by reading the catalogue. Flutter must display a separate approval dialog and send `approved: true` only after the user confirms. Downloads are performed by the local Ollama service, not by a hosted application backend. The manager verifies the Ollama pull stream's SHA-256 verification status and the final local model digest. See [`OLLAMA_MODEL_DOWNLOADS.md`](OLLAMA_MODEL_DOWNLOADS.md).
+
+
+## Local SearXNG runtime management
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/runtime/searxng` | Inspect the per-user SearXNG component and local service |
+| POST | `/api/runtime/searxng/install` | Start pinned local installation; JSON body must include `{"approved":true}` |
+| POST | `/api/runtime/searxng/start` | Reuse an existing local SearXNG or start the app-owned process |
+| POST | `/api/runtime/searxng/stop` | Stop only the exact SearXNG process launched by this app |
+
+Installation downloads source and dependencies after separate user approval.
+It does not use Docker, administrator permissions, system services, or a
+hosted search endpoint. Native Waitress hosting is experimental rather than
+upstream-certified; physical Windows and Linux testing remains required.

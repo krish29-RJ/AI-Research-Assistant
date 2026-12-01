@@ -1,128 +1,206 @@
-"""
-Evidence and Claim Verification Engine.
-Corresponds to the Analysis & Verification stage (Deekshith R).
+"""Conservative evidence-to-claim checks (not scientific peer review)."""
 
-Validates synthesized claims against the retrieved evidence pool:
-- Verifies citations (page numbers, DOIs, arXiv IDs, and local documents).
-- Assesses evidence support level (verified, conflicting, insufficient).
-- Detects contradictions and adjusts confidence scores accordingly.
-"""
-
-from typing import List, Dict, Optional, Tuple
+from typing import List, Dict
 import re
+from urllib.parse import urlsplit
 
 from core.schemas import ResearchReport, Claim, Evidence, ExecutionLog
+from core.relevance import clean_evidence_excerpt, evidence_relevance_score, is_substantive_evidence
 
 
 class ClaimVerifier:
-    """
-    Evaluates claims synthesized by the research agent against the retrieved evidence pool.
-    """
+    """Check citation presence, lexical support and obvious polarity conflicts."""
 
-    CONTRADICTION_TERMS = {
-        "contradicts", "refutes", "disproves", "fails to replicate",
-        "in contrast", "however", "no evidence", "unsupported", "disagrees",
-        "conflicts with", "inconsistent", "opposite effect", "negative result"
+    STOP_WORDS = {
+        "about", "after", "also", "among", "been", "being", "between", "could",
+        "does", "from", "into", "more", "most", "over", "such", "than", "that",
+        "their", "there", "these", "they", "this", "those", "through", "under",
+        "using", "were", "what", "when", "where", "which", "while", "with",
+        "would", "your", "the", "and", "for", "are", "was", "has", "have",
+        "had", "its", "our", "out", "can", "may", "source", "reports",
+        "paper", "study", "shows", "showed", "states", "stated",
     }
-
-    SUPPORT_TERMS = {
-        "demonstrates", "confirms", "shows", "proves", "indicates",
-        "supports", "establishes", "validates", "reports", "observed"
+    NEGATION_WORDS = {
+        "not", "no", "never", "neither", "nor", "without", "cannot", "cant",
+        "isnt", "arent", "wasnt", "werent", "doesnt", "didnt", "wont",
+        "wouldnt", "couldnt", "shouldnt", "fails", "failed", "failure",
+        "lack", "lacks", "lacking", "absence", "absent",
     }
+    CONTRADICTION_CUES = (
+        "contradicts", "contradicted", "refutes", "refuted", "disproves",
+        "disproved", "fails to replicate", "failed to replicate",
+        "does not support", "do not support", "inconsistent with",
+        "opposite effect",
+    )
+    SYNTHETIC_MARKERS = (
+        "synthetic demonstration content",
+        "not a research source",
+        "synthetic test fixture",
+        "fabricated demonstration",
+    )
 
     def verify_report(self, report: ResearchReport) -> ResearchReport:
-        """
-        Verify all claims within a ResearchReport and update their status and confidence.
-        """
         evidence_map: Dict[str, Evidence] = {ev.id: ev for ev in report.evidence_pool}
-        verified_claims: List[Claim] = []
-
-        for claim in report.claims:
-            updated_claim = self.verify_single_claim(claim, evidence_map)
-            verified_claims.append(updated_claim)
-
-        report.claims = verified_claims
-
-        # Log verification summary into execution trace
-        verified_count = sum(1 for c in report.claims if c.verification_status == "verified")
-        conflicting_count = sum(1 for c in report.claims if c.verification_status == "conflicting")
-        insufficient_count = sum(1 for c in report.claims if c.verification_status == "insufficient")
-
+        research_topic = report.research_topic or report.query
+        report.claims = [
+            self.verify_single_claim(claim, evidence_map, research_topic=research_topic)
+            for claim in report.claims
+        ]
         report.execution_trace.append(ExecutionLog(
             step_number=len(report.execution_trace) + 1,
             action="claims_verified",
             details={
                 "total_claims": len(report.claims),
-                "verified": verified_count,
-                "conflicting": conflicting_count,
-                "insufficient": insufficient_count
-            }
+                "verified": sum(c.verification_status == "verified" for c in report.claims),
+                "conflicting": sum(c.verification_status == "conflicting" for c in report.claims),
+                "insufficient": sum(c.verification_status == "insufficient" for c in report.claims),
+                "method": "substantive-passage, citation, lexical-overlap, source-relevance and polarity heuristics",
+                "note": "Includes source-topic relevance, citation and text checks; not independent peer review or proof of scientific truth.",
+            },
         ))
-
         return report
 
-    def verify_single_claim(self, claim: Claim, evidence_map: Dict[str, Evidence]) -> Claim:
-        """
-        Verify an individual claim against its referenced evidence passages.
-        """
+    def verify_single_claim(
+        self, claim: Claim, evidence_map: Dict[str, Evidence], research_topic: str | None = None
+    ) -> Claim:
+        """Mark a claim supported only when non-synthetic cited text matches its wording."""
         if not claim.evidence_ids:
-            claim.verification_status = "insufficient"
-            claim.confidence = min(claim.confidence, 0.20)
-            return claim
+            return self._set_status(claim, "insufficient", 0.20)
 
-        referenced_evidence: List[Evidence] = [
-            evidence_map[ev_id] for ev_id in claim.evidence_ids if ev_id in evidence_map
+        referenced = [evidence_map[eid] for eid in claim.evidence_ids if eid in evidence_map]
+        if len(referenced) != len(set(claim.evidence_ids)) or not referenced:
+            return self._set_status(claim, "insufficient", 0.15)
+
+        # Do not allow openly labeled demo/fixture text to verify a research claim.
+        usable = [
+            ev for ev in referenced
+            if not self._is_synthetic(ev) and is_substantive_evidence(ev.excerpt, source_title=ev.source_title)
         ]
+        if not usable:
+            return self._set_status(claim, "insufficient", 0.15)
 
-        if not referenced_evidence:
-            claim.verification_status = "insufficient"
-            claim.confidence = 0.15
-            return claim
+        # Source relevance is a separate prerequisite from claim-to-passage matching.
+        if research_topic:
+            usable = [
+                ev for ev in usable
+                if (
+                    ev.source_type not in ("arxiv", "crossref", "deep_pdf_chunk", "web")
+                    or evidence_relevance_score(
+                        ev.source_title, ev.excerpt, research_topic
+                    ) >= (0.35 if ev.source_type == "web" else 0.70)
+                )
+            ]
+            if not usable:
+                return self._set_status(claim, "insufficient", 0.20)
 
-        # Citation validation check
-        has_valid_citations = all(self._validate_citation(ev) for ev in referenced_evidence)
+        if not all(self._validate_citation(ev) for ev in usable):
+            return self._set_status(claim, "insufficient", 0.35)
 
-        # Content support and contradiction analysis
-        is_conflicting = False
-        supported_passages = 0
+        claim_words = self._content_words(claim.statement)
+        if not claim_words:
+            return self._set_status(claim, "insufficient", 0.20)
 
-        for ev in referenced_evidence:
-            excerpt_lower = ev.excerpt.lower()
-            
-            # Check for conflicting or refuting language
-            if any(term in excerpt_lower for term in self.CONTRADICTION_TERMS):
-                is_conflicting = True
+        supported = False
+        conflicting = False
+        claim_negated = self._is_negated(claim.statement)
+        claim_has_cue = self._has_contradiction_cue(claim.statement)
 
-            # Calculate content relevance overlap
-            claim_words = set(re.findall(r"\b[a-zA-Z]{4,}\b", claim.statement.lower()))
-            excerpt_words = set(re.findall(r"\b[a-zA-Z]{4,}\b", excerpt_lower))
+        for evidence in usable:
+            cleaned_excerpt = clean_evidence_excerpt(evidence.excerpt)
+            for sentence in self._sentences(cleaned_excerpt):
+                excerpt_words = self._content_words(sentence)
+                common = claim_words.intersection(excerpt_words)
+                coverage = len(common) / max(len(claim_words), 1)
 
-            common_terms = claim_words.intersection(excerpt_words)
-            if len(common_terms) >= 2 or ev.relevance_score >= 0.75:
-                supported_passages += 1
+                evidence_has_cue = self._has_contradiction_cue(sentence)
+                # Explicit refutation language plus a shared topic term can flag a
+                # contradiction even when the wording differs substantially.
+                if evidence_has_cue and not claim_has_cue and common:
+                    conflicting = True
+                    continue
 
-        if is_conflicting:
-            claim.verification_status = "conflicting"
-            claim.confidence = max(0.25, claim.confidence * 0.5)
-        elif supported_passages > 0 and has_valid_citations:
+                if len(common) < 3 or coverage < 0.35:
+                    continue
+
+                # A matching proposition with opposite polarity is a conflict, not a match.
+                if claim_negated != self._is_negated(sentence):
+                    conflicting = True
+                    continue
+
+                supported = True
+
+        if conflicting:
+            return self._set_status(claim, "conflicting", 0.40)
+        if supported:
             claim.verification_status = "verified"
-            # Boost confidence slightly based on high citation precision
-            claim.confidence = min(0.98, max(claim.confidence, 0.90))
-        else:
-            claim.verification_status = "insufficient"
-            claim.confidence = min(claim.confidence, 0.40)
+            claim.confidence = min(0.90, max(claim.confidence, 0.70))
+            return claim
+        return self._set_status(claim, "insufficient", 0.40)
 
+    @staticmethod
+    def _set_status(claim: Claim, status: str, maximum_confidence: float) -> Claim:
+        claim.verification_status = status
+        claim.confidence = min(claim.confidence, maximum_confidence)
         return claim
 
-    def _validate_citation(self, evidence: Evidence) -> bool:
-        """
-        Validate whether the evidence citation contains verifiable page numbers, DOIs, or titles.
-        """
+    @classmethod
+    def _is_synthetic(cls, evidence: Evidence) -> bool:
+        text = f"{evidence.source_title} {evidence.citation} {evidence.excerpt}".casefold()
+        return any(marker in text for marker in cls.SYNTHETIC_MARKERS)
+
+    @staticmethod
+    def _sentences(text: str) -> list[str]:
+        parts = re.split(r"(?<=[.!?])\s+|\n+", text.strip())
+        return [part.strip() for part in parts if part.strip()] or [text]
+
+    @classmethod
+    def _content_words(cls, text: str) -> set[str]:
+        return {
+            word for word in re.findall(r"\b[a-zA-Z]{3,}\b", text.casefold())
+            if word not in cls.STOP_WORDS and word not in cls.NEGATION_WORDS
+        }
+
+    @classmethod
+    def _is_negated(cls, text: str) -> bool:
+        words = re.findall(r"\b[a-zA-Z]+\b", text.casefold())
+        if any(word in cls.NEGATION_WORDS for word in words):
+            return True
+        normalized = re.sub(r"[^a-z ]+", " ", text.casefold())
+        return any(phrase in normalized for phrase in (
+            "no evidence", "absence of", "lack of", "free of",
+        ))
+
+    @classmethod
+    def _has_contradiction_cue(cls, text: str) -> bool:
+        normalized = re.sub(r"\s+", " ", text.casefold())
+        return any(cue in normalized for cue in cls.CONTRADICTION_CUES)
+
+    @staticmethod
+    def _validate_citation(evidence: Evidence) -> bool:
         if evidence.source_type in ("deep_pdf_chunk", "local_pdf"):
-            # Ensure physical page number is present and valid
-            return evidence.page_number is not None and evidence.page_number > 0
+            return (
+                evidence.page_number is not None
+                and evidence.page_number > 0
+                and bool(evidence.source_title.strip())
+                and bool(evidence.citation.strip())
+            )
         if evidence.source_type == "crossref":
-            return bool(evidence.doi or evidence.citation)
+            doi = (evidence.doi or "").strip()
+            return bool(re.fullmatch(r"10\.\d{4,9}/\S+", doi, flags=re.I))
         if evidence.source_type == "arxiv":
-            return bool(evidence.citation or evidence.url)
-        return bool(evidence.citation)
+            locator = f"{evidence.citation} {evidence.url or ''}"
+            return bool(re.search(r"(?:arxiv:)?\d{4}\.\d{4,5}(?:v\d+)?", locator, flags=re.I))
+        if evidence.source_type == "web":
+            try:
+                parsed = urlsplit(evidence.url or "")
+            except ValueError:
+                return False
+            return (
+                parsed.scheme in ("http", "https")
+                and bool(parsed.hostname)
+                and parsed.username is None
+                and parsed.password is None
+                and bool(evidence.source_title.strip())
+                and bool(evidence.citation.strip())
+            )
+        return bool(evidence.citation.strip() and evidence.source_title.strip())

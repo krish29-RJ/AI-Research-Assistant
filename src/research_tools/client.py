@@ -7,7 +7,8 @@ import tempfile
 from .http import HttpClient, ToolFailure
 from .models import ToolError, ToolResult
 from .pdf import extract_pdf
-from .providers import ArxivProvider, CrossrefProvider, normalize_doi
+from .providers import ArxivProvider, CrossrefProvider, SearXNGProvider, normalize_doi
+from .paths import get_data_path
 
 
 def deduplicate(papers):
@@ -15,10 +16,18 @@ def deduplicate(papers):
     result = []
     for paper in papers:
         title = " ".join(re.findall(r"\w+", paper.title.casefold()))
-        existing = next((p for p in result if (
-            p.doi and paper.doi and p.doi == paper.doi
-        ) or (title and title == " ".join(re.findall(r"\w+", p.title.casefold()))
-              and not (p.doi and paper.doi and p.doi != paper.doi))), None)
+        if paper.source == "web":
+            web_url = paper.url.rstrip("/").casefold()
+            existing = next(
+                (p for p in result if p.source == "web" and p.url.rstrip("/").casefold() == web_url),
+                None,
+            )
+        else:
+            existing = next((p for p in result if p.source != "web" and (
+                (p.doi and paper.doi and p.doi == paper.doi)
+                or (title and title == " ".join(re.findall(r"\w+", p.title.casefold()))
+                    and not (p.doi and paper.doi and p.doi != paper.doi))
+            )), None)
         if existing is None:
             result.append(paper)
         else:
@@ -31,10 +40,14 @@ def deduplicate(papers):
 
 
 class ResearchClient:
-    def __init__(self, *, email=None, timeout=30, retries=2, download_dir="data/pdfs"):
+    def __init__(self, *, email=None, timeout=30, retries=2, download_dir=None, searxng_base_url=None):
         self.http = HttpClient(email=email, timeout=timeout, retries=retries)
-        self.providers = {"arxiv": ArxivProvider(self.http), "crossref": CrossrefProvider(self.http)}
-        self.download_dir = Path(download_dir)
+        self.providers = {
+            "arxiv": ArxivProvider(self.http),
+            "crossref": CrossrefProvider(self.http),
+            "web": SearXNGProvider(self.http, base_url=searxng_base_url),
+        }
+        self.download_dir = Path(download_dir).expanduser() if download_dir is not None else get_data_path("pdfs")
 
     def __enter__(self):
         return self

@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import pytest
 
 from research_tools.http import ToolFailure
-from research_tools.providers import ArxivProvider, CrossrefProvider, normalize_doi, parse_arxiv, parse_crossref_item
+from research_tools.providers import (ArxivProvider, CrossrefProvider, TavilyProvider, normalize_doi, parse_arxiv, parse_crossref_item, parse_tavily_results)
 
 
 def test_arxiv_metadata(fixture_dir):
@@ -64,7 +64,117 @@ def test_bad_crossref(body):
         CrossrefProvider(http).search("query", 1)
 
 
+def test_crossref_parser_preserves_work_type():
+    paper = parse_crossref_item({"DOI": "10.1234/example", "title": ["Research figure"], "type": "component"})
+    assert paper.item_type == "component"
+
+
 def test_normalize_doi_and_sparse_metadata():
     assert normalize_doi("https://doi.org/10.1234/ABC") == "10.1234/abc"
     paper = parse_crossref_item({"DOI": "10.1234/x", "title": ["Title"]})
     assert paper.authors == [] and paper.published is None and paper.abstract is None
+
+
+def test_parse_tavily_results_preserves_source_metadata():
+    papers = parse_tavily_results({
+        "results": [
+            {
+                "title": "Newton School of Technology",
+                "url": "https://example.edu/about",
+                "content": "Newton School of Technology provides technology education.",
+                "published_date": "2026-11-20",
+            },
+            {
+                "title": "Unsafe result",
+                "url": "javascript:alert(1)",
+                "content": "Must not be retained.",
+            },
+        ]
+    })
+    assert len(papers) == 1
+    assert papers[0].source == "web"
+    assert papers[0].title == "Newton School of Technology"
+    assert papers[0].url == "https://example.edu/about"
+    assert papers[0].published == "2026-11-20"
+    assert "technology education" in papers[0].abstract
+    assert papers[0].paper_id.startswith("web:")
+
+
+def test_tavily_provider_uses_server_side_bearer_key(monkeypatch):
+    http = Mock()
+    http.post_json.return_value = {
+        "results": [{
+            "title": "Official institution page",
+            "url": "https://example.edu/",
+            "content": "Newton School of Technology official information.",
+        }]
+    }
+    monkeypatch.setattr(
+        "research_tools.providers._tavily_key_from_environment",
+        lambda: "test-only-key",
+    )
+    provider = TavilyProvider(http)
+    papers = provider.search("newton school technology", 3)
+    assert len(papers) == 1
+    assert papers[0].source == "web"
+    kwargs = http.post_json.call_args.kwargs
+    assert http.post_json.call_args.args[0] == "https://api.tavily.com/search"
+    assert kwargs["source"] == "web"
+    assert kwargs["payload"]["search_depth"] == "basic"
+    assert kwargs["payload"]["max_results"] == 3
+    assert kwargs["payload"]["include_raw_content"] is False
+    assert kwargs["payload"]["include_answer"] is False
+    assert kwargs["headers"]["Authorization"] == "Bearer test-only-key"
+
+
+def test_tavily_provider_reports_missing_key_without_network(monkeypatch):
+    http = Mock()
+    monkeypatch.setattr(
+        "research_tools.providers._tavily_key_from_environment",
+        lambda: None,
+    )
+    with pytest.raises(ToolFailure) as caught:
+        TavilyProvider(http).search("newton school technology", 3)
+    assert caught.value.error.code == "missing_api_key"
+    http.post_json.assert_not_called()
+
+
+def test_searxng_provider_requests_local_json_and_maps_web_results():
+    from research_tools.providers import SearXNGProvider
+
+    class FakeHttp:
+        def __init__(self):
+            self.calls = []
+
+        def read(self, url, **kwargs):
+            self.calls.append((url, kwargs))
+            return json.dumps({"results": [{
+                "title": "Local SearXNG result",
+                "url": "https://example.org/paper",
+                "content": "A research abstract from the local metasearch engine.",
+                "publishedDate": "2026-11-30T00:00:00+00:00",
+            }]})
+
+    http = FakeHttp()
+    provider = SearXNGProvider(http, base_url="http://127.0.0.1:18888")
+    papers = provider.search("local private search", 4)
+    assert len(papers) == 1
+    assert papers[0].source == "web"
+    assert papers[0].title == "Local SearXNG result"
+    assert papers[0].published == "2026-11-30T00:00:00+00:00"
+    url, kwargs = http.calls[0]
+    assert url == "http://127.0.0.1:18888/search"
+    assert kwargs["params"]["format"] == "json"
+    assert kwargs["params"]["q"] == "local private search"
+
+
+def test_searxng_provider_rejects_any_non_loopback_endpoint():
+    from research_tools.providers import SearXNGProvider
+
+    for url in (
+        "https://127.0.0.1:18888",
+        "http://example.com:18888",
+        "http://192.168.1.2:18888",
+    ):
+        with pytest.raises(ValueError, match="loopback"):
+            SearXNGProvider(object(), base_url=url)

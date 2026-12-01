@@ -84,3 +84,30 @@ def test_private_dns_and_redirect_blocked(http, monkeypatch):
         with http.response("https://example.org/paper", source="pdf", public_only=True):
             pass
     assert http.session.get.call_count == 1
+
+
+def test_post_json_success(http):
+    item = Mock(status_code=200, headers={})
+    item.iter_content.return_value = [b'{"results": [{"title": "Example"}]}']
+    http.session.post = Mock(return_value=item)
+    data = http.post_json(
+        "https://api.example.org/search",
+        source="web",
+        payload={"query": "example"},
+        headers={"Authorization": "Bearer test-key"},
+    )
+    assert data["results"][0]["title"] == "Example"
+    assert http.session.post.call_args.kwargs["json"] == {"query": "example"}
+    assert http.session.post.call_args.kwargs["headers"]["Authorization"] == "Bearer test-key"
+    item.close.assert_called()
+
+
+def test_post_json_rejects_invalid_api_key_without_retry(http):
+    item = Mock(status_code=401, headers={})
+    http.session.post = Mock(return_value=item)
+    with pytest.raises(ToolFailure) as caught:
+        http.post_json("https://api.example.org/search", source="web", payload={"query": "x"})
+    assert caught.value.error.code == "invalid_api_key"
+    assert not caught.value.error.retryable
+    assert http.session.post.call_count == 1
+    item.close.assert_called()
