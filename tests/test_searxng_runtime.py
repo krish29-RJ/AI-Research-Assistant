@@ -426,7 +426,8 @@ def test_approved_installer_downloads_pinned_source_into_private_venv(tmp_path):
         return type("Result", (), {"returncode": 0, "stdout": "3.13.7", "stderr": ""})()
 
     def venv_builder(target):
-        python = target / "bin" / "python"
+        # Reuse the runtime's platform-specific virtual-environment layout.
+        python = SearXNGRuntimeManager._venv_python(target)
         python.parent.mkdir(parents=True)
         python.write_text("fake python executable", encoding="utf-8")
 

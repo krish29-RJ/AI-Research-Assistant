@@ -65,6 +65,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libstdc++-12-dev
 
+      - name: Prepare project virtual environment
+        run: |
+          python -m venv .venv
+          python -c "import os, pathlib; path = pathlib.Path('.venv') / ('Scripts' if os.name == 'nt' else 'bin'); open(os.environ['GITHUB_PATH'], 'a', encoding='utf-8').write(str(path.resolve()) + os.linesep)"
+
       - name: Install backend and packaging dependencies
         run: |
           python -m pip install --upgrade pip
