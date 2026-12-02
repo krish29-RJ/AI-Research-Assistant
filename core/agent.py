@@ -30,6 +30,7 @@ from .schemas import (
 from .ollama_client import OllamaClient
 from .planner import ResearchPlanner
 from .offline_analyzer import OfflinePDFAnalyzer
+from .translator import EnglishTranslator
 from .verification import ClaimVerifier
 from .relevance import (
     clean_evidence_excerpt, evidence_relevance_score, is_substantive_evidence,
@@ -56,6 +57,7 @@ class AutonomousResearchAgent:
         self.llm = ollama_client or OllamaClient()
         self.planner = ResearchPlanner(self.llm)
         self.offline_analyzer = OfflinePDFAnalyzer()
+        self.translator = EnglishTranslator(self.llm)
         self.verifier = ClaimVerifier()
         self.execution_trace: List[ExecutionLog] = []
         self._paper_relevance_scores: Dict[str, float] = {}
@@ -270,6 +272,8 @@ class AutonomousResearchAgent:
 
             # Provider records are not evidence until their title/snippet matches the topic.
             if res.papers:
+                for paper in res.papers:
+                    self.translator.translate_paper(paper, allow_network=True)
                 if provider == "web":
                     accepted, rejected = rank_relevant_web_results(
                         res.papers, self.research_topic or current_query
@@ -407,12 +411,13 @@ class AutonomousResearchAgent:
                         if len(selected) == 3:
                             break
                     for score, chunk, excerpt in selected:
+                        translated_excerpt = self.translator.translate_to_english(excerpt, allow_network=True)
                         evidence_pool.append(Evidence(
                             id=f"deep_ev_{chunk.chunk_id}",
                             source_title=target_paper.title,
                             source_type="deep_pdf_chunk",
                             citation=f"{target_paper.title}, Page {chunk.page_number} (Label: {chunk.page_label})",
-                            excerpt=excerpt[:900] + ("…" if len(excerpt) > 900 else ""),
+                            excerpt=translated_excerpt[:900] + ("…" if len(translated_excerpt) > 900 else ""),
                             page_number=chunk.page_number,
                             page_label=chunk.page_label,
                             url=target_paper.pdf_url,
@@ -457,6 +462,9 @@ class AutonomousResearchAgent:
             return []
 
         ev_list = self.offline_analyzer.search_offline(task.query)
+        allow_net = self._active_mode != ResearchMode.OFFLINE_MAC
+        for ev in ev_list:
+            self.translator.translate_evidence(ev, allow_network=allow_net)
         self.log_step("offline_evidence_retrieved", {
             "count": len(ev_list),
             "query": task.query,

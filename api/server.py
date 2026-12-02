@@ -5,6 +5,7 @@ Exposes endpoints for Pranav's Flutter UI and Deekshith's verification pipeline.
 
 import asyncio
 from contextlib import asynccontextmanager
+import logging
 import os
 import uuid
 from pathlib import Path
@@ -30,6 +31,8 @@ from core.device_assessment.benchmark import (
     ModelNotInstalledError, benchmark_local_model,
 )
 from core.device_assessment.ollama_probe import OllamaProbeError
+
+logger = logging.getLogger(__name__)
 
 ollama_runtime = OllamaRuntimeManager()
 ollama_model_manager = OllamaModelManager()
