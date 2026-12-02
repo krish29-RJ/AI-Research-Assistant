@@ -98,6 +98,7 @@ class AutonomousResearchAgent:
         evidence_pool: List[Evidence] = []
         collected_papers: List[Paper] = []
         seen_paper_keys = set()
+        seen_title_dois: Dict[str, Optional[str]] = {}
         self._model_summary: Optional[str] = None
 
         # Step 1: Formulate Research Plan
@@ -149,15 +150,30 @@ class AutonomousResearchAgent:
                     # A web page and a scholarly publication may share a title
                     # but must remain distinct sources with separate citations.
                     paper_key = f"web-url:{paper.url.casefold().rstrip('/') or title_key}"
+                    if paper_key in seen_paper_keys:
+                        duplicates_skipped += 1
+                        continue
+                    seen_paper_keys.add(paper_key)
                 else:
-                    paper_key = (
-                        f"doi:{doi}" if doi
-                        else f"title:{title_key or paper.paper_id.casefold()}"
-                    )
-                if paper_key in seen_paper_keys:
-                    duplicates_skipped += 1
-                    continue
-                seen_paper_keys.add(paper_key)
+                    doi_key = f"doi:{doi}" if doi else None
+                    is_dup = bool(doi_key and doi_key in seen_paper_keys)
+                    if not is_dup and title_key and title_key in seen_title_dois:
+                        existing_doi = seen_title_dois[title_key]
+                        if not (existing_doi and doi and existing_doi != doi):
+                            is_dup = True
+                    if is_dup:
+                        duplicates_skipped += 1
+                        continue
+                    if doi_key:
+                        seen_paper_keys.add(doi_key)
+                    if title_key:
+                        seen_title_dois.setdefault(title_key, doi or None)
+                    if not doi_key and not title_key:
+                        fallback_key = f"id:{paper.paper_id.casefold()}"
+                        if fallback_key in seen_paper_keys:
+                            duplicates_skipped += 1
+                            continue
+                        seen_paper_keys.add(fallback_key)
                 unique_task_papers.append(paper)
 
             if duplicates_skipped:
@@ -300,11 +316,12 @@ class AutonomousResearchAgent:
                 })
                 return False, [], retries
 
-            # Credential and account-limit failures are configuration issues,
-            # not search failures; do not spend retries on them.
+            # Credential, account-limit, and local SearXNG connection failures
+            # are configuration/runtime issues; do not spend retries on them.
             fatal_error = next(
                 (error for error in res.errors
-                 if error.code in ("missing_api_key", "invalid_api_key", "usage_limit", "invalid_request", "rate_limited")),
+                 if error.code in ("missing_api_key", "invalid_api_key", "usage_limit", "invalid_request", "rate_limited")
+                 or (provider == "web" and error.source == "searxng" and error.code == "network_error")),
                 None,
             )
             if fatal_error:
@@ -356,64 +373,67 @@ class AutonomousResearchAgent:
             key=lambda paper: self._paper_relevance_scores.get(paper.paper_id, 0.0),
             reverse=True,
         )
-        target_paper = next((p for p in ranked_papers if p.pdf_url), None)
-        if not target_paper:
-            return
+        candidates = [p for p in ranked_papers if p.pdf_url][:3]
+        for target_paper in candidates:
+            self.log_step("deep_pdf_extraction_decision", {
+                "paper_id": target_paper.paper_id,
+                "title": target_paper.title,
+                "pdf_url": target_paper.pdf_url
+            })
 
-        self.log_step("deep_pdf_extraction_decision", {
-            "paper_id": target_paper.paper_id,
-            "title": target_paper.title,
-            "pdf_url": target_paper.pdf_url
-        })
+            try:
+                doc_res: ToolResult = self.client.fetch_and_extract(target_paper, chunk_size=1500)
+                if doc_res.status in ("ok", "partial") and doc_res.document and doc_res.document.chunks:
+                    topic = self.research_topic or self.research_topic_from_paper(target_paper)
+                    ranked_chunks = []
+                    for chunk in doc_res.document.chunks:
+                        excerpt = clean_evidence_excerpt(chunk.text)
+                        if not is_substantive_evidence(excerpt, source_title=target_paper.title):
+                            continue
+                        score = evidence_relevance_score(target_paper.title, excerpt, topic)
+                        if score < 0.25:
+                            continue
+                        ranked_chunks.append((score, chunk, excerpt))
+                    ranked_chunks.sort(key=lambda item: (item[0], len(item[2])), reverse=True)
 
-        try:
-            doc_res: ToolResult = self.client.fetch_and_extract(target_paper, chunk_size=1500)
-            if doc_res.status in ("ok", "partial") and doc_res.document and doc_res.document.chunks:
-                topic = self.research_topic or self.research_topic_from_paper(target_paper)
-                ranked_chunks = []
-                for chunk in doc_res.document.chunks:
-                    excerpt = clean_evidence_excerpt(chunk.text)
-                    if not is_substantive_evidence(excerpt, source_title=target_paper.title):
-                        continue
-                    score = evidence_relevance_score(target_paper.title, excerpt, topic)
-                    if score < 0.25:
-                        continue
-                    ranked_chunks.append((score, chunk, excerpt))
-                ranked_chunks.sort(key=lambda item: (item[0], len(item[2])), reverse=True)
-
-                # Prefer distinct pages so one long page does not dominate the report.
-                selected = []
-                selected_pages = set()
-                for item in ranked_chunks:
-                    if item[1].page_number in selected_pages:
-                        continue
-                    selected.append(item)
-                    selected_pages.add(item[1].page_number)
-                    if len(selected) == 3:
-                        break
-                for score, chunk, excerpt in selected:
-                    evidence_pool.append(Evidence(
-                        id=f"deep_ev_{chunk.chunk_id}",
-                        source_title=target_paper.title,
-                        source_type="deep_pdf_chunk",
-                        citation=f"{target_paper.title}, Page {chunk.page_number} (Label: {chunk.page_label})",
-                        excerpt=excerpt[:900] + ("…" if len(excerpt) > 900 else ""),
-                        page_number=chunk.page_number,
-                        page_label=chunk.page_label,
-                        url=target_paper.pdf_url,
-                        doi=target_paper.doi,
-                        publication_type=target_paper.item_type,
-                        relevance_score=score,
-                    ))
-                self.log_step("deep_pdf_chunks_extracted", {
+                    # Prefer distinct pages so one long page does not dominate the report.
+                    selected = []
+                    selected_pages = set()
+                    for item in ranked_chunks:
+                        if item[1].page_number in selected_pages:
+                            continue
+                        selected.append(item)
+                        selected_pages.add(item[1].page_number)
+                        if len(selected) == 3:
+                            break
+                    for score, chunk, excerpt in selected:
+                        evidence_pool.append(Evidence(
+                            id=f"deep_ev_{chunk.chunk_id}",
+                            source_title=target_paper.title,
+                            source_type="deep_pdf_chunk",
+                            citation=f"{target_paper.title}, Page {chunk.page_number} (Label: {chunk.page_label})",
+                            excerpt=excerpt[:900] + ("…" if len(excerpt) > 900 else ""),
+                            page_number=chunk.page_number,
+                            page_label=chunk.page_label,
+                            url=target_paper.pdf_url,
+                            doi=target_paper.doi,
+                            publication_type=target_paper.item_type,
+                            relevance_score=score,
+                        ))
+                    self.log_step("deep_pdf_chunks_extracted", {
+                        "paper_id": target_paper.paper_id,
+                        "total_pages": doc_res.document.page_count,
+                        "candidate_chunks": len(ranked_chunks),
+                        "chunks_added": len(selected),
+                        "selection": "substantive topic-relevant passages from distinct pages",
+                    })
+                    return
+                self.log_step("deep_pdf_extraction_failed", {
+                    "error": "; ".join(e.message for e in doc_res.errors) or doc_res.status,
                     "paper_id": target_paper.paper_id,
-                    "total_pages": doc_res.document.page_count,
-                    "candidate_chunks": len(ranked_chunks),
-                    "chunks_added": len(selected),
-                    "selection": "substantive topic-relevant passages from distinct pages",
                 })
-        except Exception as e:
-            self.log_step("deep_pdf_extraction_failed", {"error": str(e), "paper_id": target_paper.paper_id})
+            except Exception as e:
+                self.log_step("deep_pdf_extraction_failed", {"error": str(e), "paper_id": target_paper.paper_id})
 
     def _execute_offline_subtask(self, task: SubTask, local_pdf_path: Optional[str]) -> List[Evidence]:
         """Execute Mac offline local PDF extraction and page search."""

@@ -89,11 +89,12 @@ class ResearchClient:
             return ToolResult("error", errors=[exc.error])
 
     def download_pdf(self, paper=None, *, url=None, max_bytes=50 * 1024 * 1024):
-        url = url or (paper.pdf_url if paper else None)
-        if not url:
+        url = url if url is not None else (paper.pdf_url if paper else None)
+        if not url or (isinstance(url, str) and not url.strip()):
             return ToolResult("error", errors=[ToolError("no_pdf_url", "No direct PDF URL is available")])
         if not isinstance(url, str) or max_bytes < 1:
             return ToolResult("error", errors=[ToolError("invalid_input", "Invalid URL or size limit")])
+        url = url.strip()
         temporary = None
         try:
             self.download_dir.mkdir(parents=True, exist_ok=True)
@@ -112,6 +113,8 @@ class ResearchClient:
                             raise ToolFailure("too_large", f"PDF exceeds {max_bytes} bytes", source)
                         if len(header) < 1024:
                             header = (header + block)[:1024]
+                        if size >= 1024 and b"%PDF-" not in header:
+                            raise ToolFailure("invalid_pdf", "URL returned non-PDF content (possibly a login or paywall)", source)
                         file.write(block)
                 if b"%PDF-" not in header:
                     raise ToolFailure("invalid_pdf", "URL returned non-PDF content (possibly a login or paywall)", source)

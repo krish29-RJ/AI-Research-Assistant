@@ -178,3 +178,33 @@ def test_searxng_provider_rejects_any_non_loopback_endpoint():
     ):
         with pytest.raises(ValueError, match="loopback"):
             SearXNGProvider(object(), base_url=url)
+
+
+def test_searxng_provider_defaults_port_to_18888():
+    from research_tools.providers import SearXNGProvider
+
+    provider = SearXNGProvider(object(), base_url="http://127.0.0.1")
+    assert provider.base_url == "http://127.0.0.1:18888"
+
+
+def test_crossref_search_skips_malformed_items_and_keeps_valid_records():
+    http = Mock(email=None)
+    http.read.return_value = json.dumps({
+        "status": "ok",
+        "message": {
+            "items": [
+                {"DOI": "10.1234/untitled", "title": []},
+                {
+                    "DOI": "10.1234/valid",
+                    "title": ["Valid Crossref Paper"],
+                    "published": {"date-parts": [[2025, None]]},
+                    "link": [{"content-type": "application/pdf; charset=utf-8", "URL": "https://example.org/valid.pdf"}],
+                },
+            ]
+        },
+    }).encode()
+    papers = CrossrefProvider(http).search("valid", 2)
+    assert len(papers) == 1
+    assert papers[0].doi == "10.1234/valid"
+    assert papers[0].published == "2025"
+    assert papers[0].pdf_url == "https://example.org/valid.pdf"

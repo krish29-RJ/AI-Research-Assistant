@@ -42,10 +42,12 @@ def parse_arxiv(payload):
             raise ToolFailure("invalid_response", "arXiv entry lacks an ID or title", "arxiv")
         pdf = next((link.get("href") for link in entry.findall(ATOM + "link")
                     if link.get("type") == "application/pdf" or link.get("title") == "pdf"), None)
+        authors = [name for a in entry.findall(ATOM + "author") if (name := clean(a.findtext(ATOM + "name")))]
+        published = (entry.findtext(ATOM + "published") or "").strip() or None
         papers.append(Paper(
             paper_id="arxiv:" + url.split("/abs/")[-1], title=title,
-            authors=[clean(a.findtext(ATOM + "name")) for a in entry.findall(ATOM + "author")],
-            published=entry.findtext(ATOM + "published"), source="arxiv",
+            authors=authors,
+            published=published, source="arxiv",
             url=url.replace("http://", "https://", 1),
             doi=normalize_doi(entry.findtext(ARXIV + "doi")),
             abstract=clean(entry.findtext(ATOM + "summary")) or None,
@@ -56,24 +58,37 @@ def parse_arxiv(payload):
 
 
 def parse_crossref_item(item):
+    if not isinstance(item, dict):
+        raise ValueError("Crossref item must be a mapping")
     doi = normalize_doi(item.get("DOI"))
     titles = item.get("title") or []
-    if not doi or not titles:
+    title = clean(titles[0]) if titles else ""
+    if not doi or not title:
         raise ValueError("Crossref item lacks DOI or title")
     date = None
     for key in ("published", "published-print", "published-online", "issued"):
         parts = (item.get(key) or {}).get("date-parts") or []
         if parts and parts[0]:
-            date = "-".join(str(p) if i == 0 else f"{p:02d}" for i, p in enumerate(parts[0]))
-            break
-    authors = [clean(" ".join(filter(None, [a.get("given"), a.get("family")]))) or clean(a.get("name"))
-               for a in (item.get("author") or [])]
-    pdf = next((link.get("URL") for link in (item.get("link") or [])
-                if link.get("content-type") == "application/pdf" and link.get("URL")), None)
-    journal = item.get("container-title") or []
-    return Paper("doi:" + doi, clean(titles[0]), authors, date, "crossref",
+            numeric_parts = [p for p in parts[0] if isinstance(p, int)]
+            if numeric_parts:
+                date = "-".join(str(p) if i == 0 else f"{p:02d}" for i, p in enumerate(numeric_parts))
+                break
+    authors = [
+        name for a in (item.get("author") or [])
+        if isinstance(a, dict)
+        and (name := clean(" ".join(filter(None, [a.get("given"), a.get("family")]))) or clean(a.get("name")))
+    ]
+    pdf = next((
+        link.get("URL") for link in (item.get("link") or [])
+        if isinstance(link, dict)
+        and (link.get("content-type") or "").split(";")[0].strip().lower() == "application/pdf"
+        and link.get("URL")
+    ), None)
+    journal_list = item.get("container-title") or []
+    journal = clean(journal_list[0]) if journal_list else ""
+    return Paper("doi:" + doi, title, authors, date, "crossref",
                  item.get("URL") or "https://doi.org/" + doi, doi,
-                 clean(item.get("abstract")) or None, pdf, clean(journal[0]) if journal else None, item.get("type"))
+                 clean(item.get("abstract")) or None, pdf, journal or None, item.get("type"))
 
 
 class ArxivProvider:
@@ -107,10 +122,16 @@ class CrossrefProvider:
 
     def search(self, query, limit):
         message = self._request(params={"query.bibliographic": query, "rows": limit})
-        try:
-            return [parse_crossref_item(item) for item in message["items"]]
-        except (KeyError, ValueError, TypeError, AttributeError) as exc:
-            raise ToolFailure("invalid_response", "Invalid Crossref search items", "crossref") from exc
+        items = message.get("items") if isinstance(message, dict) else None
+        if not isinstance(items, list):
+            raise ToolFailure("invalid_response", "Invalid Crossref search items", "crossref")
+        papers = []
+        for item in items:
+            try:
+                papers.append(parse_crossref_item(item))
+            except (KeyError, ValueError, TypeError, AttributeError):
+                continue
+        return papers
 
     def lookup(self, doi):
         try:
@@ -195,7 +216,7 @@ class SearXNGProvider:
         ):
             raise ValueError("SearXNG must use a local HTTP loopback URL")
         try:
-            port = parsed.port or 8888
+            port = parsed.port or 18888
         except ValueError as exc:
             raise ValueError("SearXNG URL contains an invalid port") from exc
         if not 1 <= port <= 65535:

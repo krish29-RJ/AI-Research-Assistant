@@ -68,11 +68,15 @@ class HttpClient:
                         if public_only:
                             validate_public_url(current)
                         self._pace(source)
-                        response = self.session.get(
-                            current, params=params if redirect == 0 else None,
-                            timeout=(min(self.timeout, 10), self.timeout),
-                            stream=True, allow_redirects=False,
-                        )
+                        request_kwargs = {
+                            "params": params if redirect == 0 else None,
+                            "timeout": (min(self.timeout, 10), self.timeout),
+                            "stream": True,
+                            "allow_redirects": False,
+                        }
+                        if source == "searxng":
+                            request_kwargs["proxies"] = {"http": None, "https": None}
+                        response = self.session.get(current, **request_kwargs)
                         if response.status_code in (301, 302, 303, 307, 308):
                             location = response.headers.get("Location")
                             response.close()
@@ -99,7 +103,7 @@ class HttpClient:
                 except requests.RequestException as exc:
                     if response is not None:
                         response.close()
-                    if attempt < self.retries:
+                    if attempt < self.retries and not (source == "searxng" and isinstance(exc, requests.ConnectionError)):
                         time.sleep(min(2 ** attempt, 8))
                         continue
                     raise ToolFailure("network_error", str(exc), source, True) from exc
@@ -177,7 +181,10 @@ def read_bounded(response, max_bytes):
 
 
 def validate_public_url(url):
-    parsed = urlsplit(url)
+    try:
+        parsed = urlsplit(url)
+    except ValueError as exc:
+        raise ToolFailure("unsafe_url", "Use a public HTTP(S) URL without credentials") from exc
     if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
         raise ToolFailure("unsafe_url", "Use a public HTTP(S) URL without credentials")
     try:

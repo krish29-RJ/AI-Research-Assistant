@@ -443,3 +443,102 @@ def test_same_title_web_and_academic_sources_keep_distinct_citations():
     assert len(report.evidence_pool) == 2
     assert {ev.source_type for ev in report.evidence_pool} == {"web", "arxiv"}
     assert report.total_sources_consulted == 2
+
+
+def test_agent_deduplicates_same_paper_with_and_without_doi():
+    from research_tools.models import Paper, ToolResult
+
+    no_doi = Paper(
+        "arxiv:1706.03762",
+        "Attention Is All You Need",
+        ["Ashish Vaswani"],
+        "2017",
+        "arxiv",
+        "https://arxiv.org/abs/1706.03762",
+        doi=None,
+        abstract="Transformer architecture relies on self-attention mechanisms.",
+    )
+    with_doi = Paper(
+        "doi:10.5555/3295222.3295349",
+        "Attention Is All You Need",
+        ["Ashish Vaswani"],
+        "2017",
+        "crossref",
+        "https://doi.org/10.5555/3295222.3295349",
+        doi="10.5555/3295222.3295349",
+        abstract="Transformer architecture relies on self-attention mechanisms.",
+    )
+
+    class FakeLLM:
+        _is_online = False
+
+        def generate(self, **kwargs):
+            return json.dumps({
+                "subtasks": [
+                    {"task_id": "t1", "goal": "arXiv", "tool_name": "search_arxiv", "query": "attention is all you need"},
+                    {"task_id": "t2", "goal": "Crossref", "tool_name": "search_crossref", "query": "attention is all you need"},
+                ]
+            })
+
+    class DupClient:
+        def search(self, query, *, sources, limit):
+            if sources == ("arxiv",):
+                return ToolResult("ok", papers=[no_doi])
+            return ToolResult("ok", papers=[with_doi])
+
+    agent = AutonomousResearchAgent(research_client=DupClient(), ollama_client=FakeLLM())
+    report = agent.run(
+        "attention is all you need",
+        mode=ResearchMode.ONLINE,
+        max_subtasks=3,
+        auto_extract_top_pdf=False,
+    )
+    assert len(report.evidence_pool) == 1
+    assert any(step.action == "duplicate_papers_skipped" for step in report.execution_trace)
+
+
+def test_agent_does_not_retry_local_searxng_connection_refused():
+    from research_tools.models import Paper, ToolError, ToolResult
+
+    academic = Paper(
+        "doi:10.1234/attn",
+        "Attention Is All You Need",
+        ["Author"],
+        "2024",
+        "crossref",
+        "https://doi.org/10.1234/attn",
+        doi="10.1234/attn",
+        abstract="Attention mechanisms improve sequence modeling.",
+    )
+
+    class FakeLLM:
+        _is_online = False
+
+        def generate(self, **kwargs):
+            return json.dumps({
+                "subtasks": [
+                    {"task_id": "t1", "goal": "Crossref", "tool_name": "search_crossref", "query": "attention is all you need"},
+                ]
+            })
+
+    class OfflineSearXNGClient:
+        def __init__(self):
+            self.web_calls = 0
+
+        def search(self, query, *, sources, limit):
+            if sources == ("web",):
+                self.web_calls += 1
+                return ToolResult("error", errors=[ToolError("network_error", "Connection refused", "searxng", True)])
+            return ToolResult("ok", papers=[academic])
+
+    client = OfflineSearXNGClient()
+    agent = AutonomousResearchAgent(research_client=client, ollama_client=FakeLLM())
+    report = agent.run(
+        "attention is all you need",
+        mode=ResearchMode.ONLINE,
+        max_subtasks=2,
+        auto_extract_top_pdf=False,
+    )
+    assert client.web_calls == 1
+    assert report.total_retries == 0
+    assert any(step.action == "provider_unavailable" for step in report.execution_trace)

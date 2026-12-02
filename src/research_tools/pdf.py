@@ -33,7 +33,7 @@ def extract_pdf(path, *, paper_id=None, password=None, chunk_size=1800, overlap=
             labels = [str(i + 1) for i in range(len(reader.pages))]
         pages, chunks, errors, warnings = [], [], [], []
         for number, page in enumerate(reader.pages, start=1):
-            label = str(labels[number - 1])
+            label = str(labels[number - 1]) if number - 1 < len(labels) else str(number)
             try:
                 text = page.extract_text() or ""
                 state = "ok" if text.strip() else "no_text"
