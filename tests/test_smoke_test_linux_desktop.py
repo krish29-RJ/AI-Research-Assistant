@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -78,3 +79,81 @@ def test_parent_pid_is_read_from_proc_status():
     status = "Name:\tai-research-backend\nState:\tS (sleeping)\nPPid:\t4321\n"
     assert smoke_test_linux_desktop._parent_pid_from_status(status) == 4321
     assert smoke_test_linux_desktop._parent_pid_from_status("Name:\tbackend\n") is None
+
+
+def test_window_ids_searches_for_the_actual_gtk_window_title(monkeypatch):
+    observed = {}
+
+    def fake_run(command, **kwargs):
+        observed["command"] = command
+        observed["kwargs"] = kwargs
+        return SimpleNamespace(returncode=0, stdout="12345\n", stderr="")
+
+    monkeypatch.setattr(smoke_test_linux_desktop.subprocess, "run", fake_run)
+
+    assert smoke_test_linux_desktop._window_ids() == ["12345"]
+    assert observed["command"] == [
+        "xdotool", "search", "--onlyvisible", "--name", "AI Research Assistant"
+    ]
+    assert observed["kwargs"]["timeout"] == 5
+
+
+def test_window_ids_returns_empty_when_no_matching_window_exists(monkeypatch):
+    monkeypatch.setattr(
+        smoke_test_linux_desktop.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=1, stdout="", stderr=""),
+    )
+
+    assert smoke_test_linux_desktop._window_ids() == []
+
+
+def test_visible_window_details_reports_title_class_and_pid(monkeypatch):
+    commands = []
+
+    def fake_run(command, **_kwargs):
+        commands.append(command)
+        if command == ["xdotool", "search", "--onlyvisible", "--name", ".*"]:
+            return SimpleNamespace(returncode=0, stdout="12345\n", stderr="")
+        values = {
+            ("xdotool", "getwindowname", "12345"): "AI Research Assistant\n",
+            ("xdotool", "getwindowclassname", "12345"): "io.github.krish29rj.ai_research_assistant\n",
+            ("xdotool", "getwindowpid", "12345"): "4321\n",
+        }
+        value = values[tuple(command)]
+        return SimpleNamespace(returncode=0, stdout=value, stderr="")
+
+    monkeypatch.setattr(smoke_test_linux_desktop.subprocess, "run", fake_run)
+
+    details = smoke_test_linux_desktop._visible_window_details()
+
+    assert len(details) == 1
+    assert "title='AI Research Assistant'" in details[0]
+    assert "class='io.github.krish29rj.ai_research_assistant'" in details[0]
+    assert "pid=4321" in details[0]
+    assert commands[0] == ["xdotool", "search", "--onlyvisible", "--name", ".*"]
+
+
+def test_visible_window_details_handles_no_visible_windows(monkeypatch):
+    monkeypatch.setattr(
+        smoke_test_linux_desktop.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=1, stdout="", stderr=""),
+    )
+
+    assert smoke_test_linux_desktop._visible_window_details() == []
+
+
+def test_window_matcher_stays_aligned_with_native_gtk_title():
+    runner_source = (
+        Path(__file__).resolve().parents[1]
+        / "flutter_ui"
+        / "linux"
+        / "runner"
+        / "my_application.cc"
+    ).read_text(encoding="utf-8")
+
+    expected_gtk_title = (
+        f'gtk_window_set_title(window, "{smoke_test_linux_desktop.WINDOW_TITLE}");'
+    )
+    assert expected_gtk_title in runner_source

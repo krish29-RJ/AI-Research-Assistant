@@ -17,6 +17,9 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 
+WINDOW_TITLE = "AI Research Assistant"
+
+
 def _backend_port_from_arguments(arguments: list[str]) -> int | None:
     try:
         index = arguments.index("--port")
@@ -127,8 +130,9 @@ def _port_is_open(port: int) -> bool:
 
 
 def _window_ids() -> list[str]:
+    """Find the visible Flutter window by its actual GTK title."""
     result = subprocess.run(
-        ["xdotool", "search", "--onlyvisible", "--name", "ai_research_assistant"],
+        ["xdotool", "search", "--onlyvisible", "--name", WINDOW_TITLE],
         check=False,
         capture_output=True,
         text=True,
@@ -137,6 +141,56 @@ def _window_ids() -> list[str]:
     if result.returncode not in (0, 1):
         raise RuntimeError(f"xdotool could not inspect the Flutter window: {result.stderr.strip()}")
     return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
+def _visible_window_details() -> list[str]:
+    """Describe visible X11 windows to make headless startup failures actionable."""
+    result = subprocess.run(
+        ["xdotool", "search", "--onlyvisible", "--name", ".*"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    if result.returncode == 1:
+        return []
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"xdotool could not enumerate visible windows: {result.stderr.strip()}"
+        )
+
+    details = []
+    for window_id in (line.strip() for line in result.stdout.splitlines()):
+        if not window_id:
+            continue
+        name = subprocess.run(
+            ["xdotool", "getwindowname", window_id],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        window_class = subprocess.run(
+            ["xdotool", "getwindowclassname", window_id],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        window_pid = subprocess.run(
+            ["xdotool", "getwindowpid", window_id],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        details.append(
+            f"id={window_id} "
+            f"title={name.stdout.strip() if name.returncode == 0 else '<unavailable>'!r} "
+            f"class={window_class.stdout.strip() if window_class.returncode == 0 else '<unavailable>'!r} "
+            f"pid={window_pid.stdout.strip() if window_pid.returncode == 0 else '<unavailable>'}"
+        )
+    return details
 
 
 def main() -> int:
@@ -201,31 +255,64 @@ def main() -> int:
 
                 deadline = time.monotonic() + 50
                 window_found = False
+                backend_process_found = False
+                backend_health_ready = False
                 while time.monotonic() < deadline:
                     if process.poll() is not None:
                         raise RuntimeError(
                             f"Flutter launcher exited before becoming ready (code {process.returncode})."
                         )
+
                     window_found = bool(_window_ids())
                     candidate_port = _find_backend_port(
                         backend, expected_parent_pid=process.pid
                     )
-                    if window_found and candidate_port is not None and _health_ready(
-                        f"http://127.0.0.1:{candidate_port}/api/runtime/health"
-                    ):
+                    backend_process_found = candidate_port is not None
+                    if candidate_port is not None:
+                        # Remember the port immediately, even before health is
+                        # ready, so timeout/failure cleanup can still verify it.
                         port = candidate_port
+                        backend_health_ready = _health_ready(
+                            f"http://127.0.0.1:{candidate_port}/api/runtime/health"
+                        )
+                    else:
+                        backend_health_ready = False
+
+                    if window_found and port is not None and backend_health_ready:
                         break
                     time.sleep(0.25)
                 else:
                     logs = _read_backend_logs(home)
+                    try:
+                        visible_windows = _visible_window_details()
+                    except Exception as diagnostic_error:
+                        visible_windows = [
+                            f"Could not inspect visible X11 windows: {diagnostic_error}"
+                        ]
+                    window_details = "\n".join(visible_windows) or "(none detected)"
                     raise RuntimeError(
                         "Packaged Flutter window and backend did not become ready within 50 seconds.\n"
-                        f"Window found: {window_found}\nBackend log:\n{logs[-6000:]}"
+                        f"Expected window title: {WINDOW_TITLE}\n"
+                        f"Matching window found: {window_found}\n"
+                        f"Backend process found: {backend_process_found}\n"
+                        f"Backend health ready: {backend_health_ready}\n"
+                        f"Visible X11 windows:\n{window_details}\n"
+                        f"Backend log:\n{logs[-6000:]}"
                     )
 
                 windows = _window_ids()
                 if not windows:
-                    raise RuntimeError("Flutter window disappeared before the close test.")
+                    try:
+                        visible_windows = _visible_window_details()
+                    except Exception as diagnostic_error:
+                        visible_windows = [
+                            f"Could not inspect visible X11 windows: {diagnostic_error}"
+                        ]
+                    raise RuntimeError(
+                        "Flutter window disappeared before the close test.\n"
+                        "Visible X11 windows:\n"
+                        + ("\n".join(visible_windows) or "(none detected)")
+                    )
                 close_result = subprocess.run(
                     ["xdotool", "windowclose", windows[0]],
                     check=False,
@@ -272,6 +359,17 @@ def main() -> int:
                 cleanup_deadline = time.monotonic() + 8
                 while time.monotonic() < cleanup_deadline and _port_is_open(port):
                     time.sleep(0.25)
+                if _port_is_open(port):
+                    print(
+                        f"[smoke-test cleanup] Backend port {port} remained open after "
+                        "the Flutter process was terminated.",
+                        file=sys.stderr,
+                    )
+                else:
+                    print(
+                        f"[smoke-test cleanup] Backend port {port} was released.",
+                        file=sys.stderr,
+                    )
 
             output_text = ui_output.read_text(encoding="utf-8", errors="replace") if ui_output.exists() else ""
             logs = _read_backend_logs(home)
