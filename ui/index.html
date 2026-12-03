@@ -2087,8 +2087,10 @@
       a.download = `research_report_${activeReport.mode}.${format === "markdown" ? "md" : format}`;
       document.body.appendChild(a);
       a.click();
-      window.URL.revokeObjectURL(url);
       a.remove();
+      // Keep the object URL alive until the browser has started consuming the
+      // download; revoking it in the same task can cancel downloads in some browsers.
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
     } catch (e) {
       alert(`Export error: ${e.message}`);
     }

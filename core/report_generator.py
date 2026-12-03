@@ -6,11 +6,71 @@ import html as html_lib
 import os
 import re
 import time
+from pathlib import Path
 from urllib.parse import quote, urlsplit
 from xml.sax.saxutils import escape as xml_escape
 
 from core.relevance import is_substantive_evidence
 from core.schemas import ResearchReport
+
+
+def _resolve_pdf_font_files() -> dict[str, Path]:
+    """Find a system font family that can render common Greek/scientific glyphs."""
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    windows_fonts = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
+    candidates = [
+        {
+            "ARAUnicode": Path("/System/Library/Fonts/Supplemental/Arial.ttf"),
+            "ARAUnicode-Bold": Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
+            "ARAUnicode-Italic": Path("/System/Library/Fonts/Supplemental/Arial Italic.ttf"),
+            "ARAUnicode-BoldItalic": Path("/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf"),
+        },
+        {
+            "ARAUnicode": Path("/Library/Fonts/Arial.ttf"),
+            "ARAUnicode-Bold": Path("/Library/Fonts/Arial Bold.ttf"),
+            "ARAUnicode-Italic": Path("/Library/Fonts/Arial Italic.ttf"),
+            "ARAUnicode-BoldItalic": Path("/Library/Fonts/Arial Bold Italic.ttf"),
+        },
+        {
+            "ARAUnicode": windows_fonts / "arial.ttf",
+            "ARAUnicode-Bold": windows_fonts / "arialbd.ttf",
+            "ARAUnicode-Italic": windows_fonts / "ariali.ttf",
+            "ARAUnicode-BoldItalic": windows_fonts / "arialbi.ttf",
+        },
+        {
+            "ARAUnicode": Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+            "ARAUnicode-Bold": Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+            "ARAUnicode-Italic": Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf"),
+            "ARAUnicode-BoldItalic": Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf"),
+        },
+        {
+            "ARAUnicode": Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"),
+            "ARAUnicode-Bold": Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf"),
+            "ARAUnicode-Italic": Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Italic.ttf"),
+            "ARAUnicode-BoldItalic": Path("/usr/share/fonts/truetype/liberation2/LiberationSans-BoldItalic.ttf"),
+        },
+        {
+            "ARAUnicode": Path("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"),
+            "ARAUnicode-Bold": Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+            "ARAUnicode-Italic": Path("/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf"),
+            "ARAUnicode-BoldItalic": Path("/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf"),
+        },
+    ]
+    required_glyphs = tuple(map(ord, "Δβμ≥—“°"))
+    for candidate in candidates:
+        if not all(path.is_file() for path in candidate.values()):
+            continue
+        try:
+            probe = TTFont("ARAUnicodeProbe", str(candidate["ARAUnicode"]))
+            if all(codepoint in probe.face.charToGlyph for codepoint in required_glyphs):
+                return candidate
+        except Exception:
+            continue
+    raise RuntimeError(
+        "PDF export needs an installed Unicode font with Greek/scientific symbol support. "
+        "Install Arial (macOS/Windows), DejaVu Sans, or Liberation Sans."
+    )
 
 
 class ReportGenerator:
@@ -109,6 +169,8 @@ class ReportGenerator:
                 f"| {md(claim.statement)} | **{md(ReportGenerator.status_label(claim.verification_status))}** | "
                 f"{md(ReportGenerator._reference_text(claim.evidence_ids, references))} |"
             )
+        if not report.claims:
+            lines.append("| No claims were assessed. | — | — |")
         lines.extend(["", "## Sources", ""])
         if not report.evidence_pool:
             lines.append("No sources were retrieved.")
@@ -167,6 +229,8 @@ class ReportGenerator:
                 f"<td>{esc(ReportGenerator._reference_text(claim.evidence_ids, references))}</td>"
                 "</tr>"
             )
+        if not claims_html:
+            claims_html.append("<tr><td colspan='3'>No claims were assessed.</td></tr>")
         source_cards = []
         for evidence in report.evidence_pool:
             number = references[evidence.id]
@@ -190,6 +254,8 @@ class ReportGenerator:
                 f"{(' · ' + esc(evidence.citation)) if evidence.citation else ''}</p>"
                 f"<p class='links'>{' · '.join(links)}</p>{detail}</article>"
             )
+        if not source_cards:
+            source_cards.append("<p class='note'>No sources were retrieved.</p>")
         notices_html = (
             "<h2>Source Notices</h2><ul>"
             + "".join(f"<li>{esc(notice)}</li>" for notice in report.provider_notices)
@@ -227,8 +293,26 @@ li{{margin:10px 0}}table{{width:100%;border-collapse:collapse;margin:12px 0 24px
         """Create a paginated PDF with source cards kept together across pages."""
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import letter
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
         from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
         from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+        # Verify symbol coverage before generating so scientific characters are
+        # never silently replaced by missing-glyph boxes in the exported PDF.
+        font_files = _resolve_pdf_font_files()
+        for font_name, font_path in font_files.items():
+            try:
+                pdfmetrics.getFont(font_name)
+            except KeyError:
+                pdfmetrics.registerFont(TTFont(font_name, str(font_path)))
+        pdfmetrics.registerFontFamily(
+            "ARAUnicode",
+            normal="ARAUnicode",
+            bold="ARAUnicode-Bold",
+            italic="ARAUnicode-Italic",
+            boldItalic="ARAUnicode-BoldItalic",
+        )
 
         def pdf_text(value) -> str:
             return xml_escape(str(value if value is not None else "")).replace("\n", "<br/>")
@@ -236,11 +320,14 @@ li{{margin:10px 0}}table{{width:100%;border-collapse:collapse;margin:12px 0 24px
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
         doc = SimpleDocTemplate(output_path, pagesize=letter, rightMargin=42, leftMargin=42, topMargin=48, bottomMargin=48)
         styles = getSampleStyleSheet()
-        title = ParagraphStyle("ReportTitle", parent=styles["Title"], fontSize=19, leading=24, alignment=0,
+        title = ParagraphStyle("ReportTitle", parent=styles["Title"], fontName="ARAUnicode-Bold",
+                               fontSize=19, leading=24, alignment=0,
                                textColor=colors.HexColor("#24448f"), spaceAfter=12)
-        heading = ParagraphStyle("ReportHeading", parent=styles["Heading2"], fontSize=13, leading=17,
-                                 textColor=colors.HexColor("#172033"), spaceBefore=15, spaceAfter=7, keepWithNext=True)
-        body = ParagraphStyle("ReportBody", parent=styles["BodyText"], fontSize=9.5, leading=13, spaceAfter=5)
+        heading = ParagraphStyle("ReportHeading", parent=styles["Heading2"], fontName="ARAUnicode-Bold",
+                                 fontSize=13, leading=17, textColor=colors.HexColor("#172033"),
+                                 spaceBefore=15, spaceAfter=7, keepWithNext=True)
+        body = ParagraphStyle("ReportBody", parent=styles["BodyText"], fontName="ARAUnicode",
+                               fontSize=9.5, leading=13, spaceAfter=5)
         meta = ParagraphStyle("ReportMeta", parent=body, fontSize=8.5, textColor=colors.HexColor("#64748b"))
         section_intro = ParagraphStyle("ReportSectionIntro", parent=meta, keepWithNext=True)
         quote_style = ParagraphStyle("ReportQuote", parent=body, leftIndent=12, rightIndent=8,
@@ -278,7 +365,7 @@ li{{margin:10px 0}}table{{width:100%;border-collapse:collapse;margin:12px 0 24px
         if len(table_data) > 1:
             table_styles = [
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef2f8")),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTNAME", (0, 0), (-1, 0), "ARAUnicode-Bold"),
                 ("FONTSIZE", (0, 0), (-1, -1), 8),
                 ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#dbe2ec")),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -293,7 +380,11 @@ li{{margin:10px 0}}table{{width:100%;border-collapse:collapse;margin:12px 0 24px
             table = Table(table_data, colWidths=[285, 128, 100], repeatRows=1, splitByRow=1, hAlign="LEFT")
             table.setStyle(TableStyle(table_styles))
             story.append(table)
+        else:
+            story.append(Paragraph("No claims were assessed.", body))
         story.append(Paragraph("Sources", heading))
+        if not report.evidence_pool:
+            story.append(Paragraph("No sources were retrieved.", body))
         for evidence in report.evidence_pool:
             number = references[evidence.id]
             page = f" · Page {int(evidence.page_number)}" if evidence.page_number else ""

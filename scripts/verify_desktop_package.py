@@ -66,6 +66,7 @@ def _expected_paths(platform_name: str, archive_root: str) -> dict[str, str]:
         "backend": f"{prefix}/ai-research-backend",
         "python": f"{prefix}/python/bin/python3",
         "build_info": f"{prefix}/BUILD_INFO.json",
+        "icon": f"{archive_root}/app_icon.png",
     }
 
 

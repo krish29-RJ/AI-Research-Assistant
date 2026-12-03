@@ -133,3 +133,110 @@ def test_export_uses_numbered_refs_and_includes_all_sources(tmp_path):
         assert "[1]" in output
         assert "[10]" in output
         assert "Research source 10" in output
+
+
+def test_pdf_preserves_scientific_unicode_and_escapes_untrusted_content(
+    sample_report, tmp_path
+):
+    from pypdf import PdfReader
+
+    report = sample_report.model_copy(deep=True)
+    special = "Alpha β, μm, ΔT ≥ 5 °C — “quoted” <tag> & ampersand"
+    report.query = "Research: A & B <topic> “quoted”"
+    report.executive_summary = special
+    report.findings = ["Finding references ev_test with " + special]
+    report.claims[0].statement = "Claim <safe> & precise: " + special
+    report.evidence_pool[0].source_title = "<script>alert(1)</script> & results"
+    report.evidence_pool[0].excerpt = special
+    report.evidence_pool[0].url = "javascript:alert(1)"
+    report.provider_notices = ["Provider note: " + special]
+
+    markdown = ReportGenerator.to_markdown(report)
+    html = ReportGenerator.to_html(report)
+    pdf_path = tmp_path / "unicode-report.pdf"
+    ReportGenerator.to_pdf(report, str(pdf_path))
+    pdf_text = " ".join(page.extract_text() or "" for page in PdfReader(str(pdf_path)).pages)
+
+    for char in ("β", "μ", "Δ", "≥", "°", "—", "“"):
+        assert char in pdf_text
+        assert char in markdown
+        assert char in html
+    assert "<script>" not in html
+    assert "javascript:" not in html
+    assert "javascript:" not in markdown
+    assert "ev_test" not in pdf_text
+
+
+def test_multi_page_pdf_contains_late_sources_claims_and_notices(tmp_path):
+    from pypdf import PdfReader
+
+    evidence = [
+        Evidence(
+            id=f"ev_{index}",
+            source_title=f"Independent research source {index}",
+            source_type="web",
+            citation=f"Source citation {index}",
+            excerpt=(
+                f"Source {index} reports findings about evidence-grounded research, "
+                "independent evaluation datasets, reproducibility and quantitative "
+                "measurements. " * 20
+            ),
+            url=f"https://example.org/papers/{index}",
+            page_number=index,
+            relevance_score=0.8,
+        )
+        for index in range(1, 23)
+    ]
+    claims = [
+        Claim(
+            claim_id=f"claim_{index}",
+            statement=f"Claim {index} summarizes an independently measured result.",
+            evidence_ids=[f"ev_{index}", f"ev_{index + 1}"],
+            verification_status="verified",
+        )
+        for index in range(1, 21)
+    ]
+    report = ResearchReport(
+        query="Long-form evidence synthesis",
+        research_topic="evidence synthesis",
+        mode=ResearchMode.ONLINE,
+        executive_summary="A long report summary. " * 80,
+        findings=[f"Finding {index} is supported by evidence ev_{index}." for index in range(1, 23)],
+        evidence_pool=evidence,
+        claims=claims,
+        execution_trace=[],
+        total_sources_consulted=len(evidence),
+        total_retries=2,
+        provider_notices=["Final provider notice survives pagination."],
+    )
+    output = tmp_path / "multi-page-report.pdf"
+    ReportGenerator.to_pdf(report, str(output))
+    reader = PdfReader(str(output))
+    extracted = " ".join(page.extract_text() or "" for page in reader.pages)
+
+    assert len(reader.pages) >= 3
+    assert "Independent research source 1" in extracted
+    assert "Independent research source 22" in extracted
+    assert "Claim 20" in extracted
+    assert "Final provider notice survives pagination." in extracted
+    assert "Method and Limitations" in extracted
+
+
+def test_empty_report_exports_explicitly_show_no_claims_or_sources(sample_report, tmp_path):
+    from pypdf import PdfReader
+
+    report = sample_report.model_copy(deep=True)
+    report.claims = []
+    report.evidence_pool = []
+    report.findings = []
+
+    markdown = ReportGenerator.to_markdown(report)
+    html = ReportGenerator.to_html(report)
+    output = tmp_path / "empty-report.pdf"
+    ReportGenerator.to_pdf(report, str(output))
+    pdf_text = " ".join(page.extract_text() or "" for page in PdfReader(str(output)).pages)
+
+    for exported in (markdown, html, pdf_text):
+        assert "No claims were assessed." in exported
+        assert "No sources were retrieved." in exported
+        assert "No evidence-backed findings were produced." in exported

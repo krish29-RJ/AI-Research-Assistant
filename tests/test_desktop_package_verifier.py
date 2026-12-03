@@ -43,6 +43,7 @@ def _layout(platform_name: str, architecture: str) -> dict[str, str]:
         "backend": f"{base}/ai-research-backend",
         "python": f"{base}/python/bin/python3",
         "build_info": f"{base}/BUILD_INFO.json",
+        "icon": f"{root}/app_icon.png",
     }
 
 
@@ -91,6 +92,14 @@ def _make_tar(
         info.size = len(payload)
         info.mode = 0o644
         archive.addfile(info, io.BytesIO(payload))
+        if platform_name == "linux":
+            icon_payload = (
+                Path(__file__).resolve().parents[1] / "packaging/icons/ai_research_assistant.png"
+            ).read_bytes()
+            icon_info = tarfile.TarInfo(layout["icon"])
+            icon_info.size = len(icon_payload)
+            icon_info.mode = 0o644
+            archive.addfile(icon_info, io.BytesIO(icon_payload))
         if symlink_escape:
             link = tarfile.TarInfo("bundle/lib/escape")
             link.type = tarfile.SYMTYPE

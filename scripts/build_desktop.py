@@ -92,6 +92,54 @@ def thin_macos_runner(app_bundle: Path, architecture: str) -> Path:
     return executable
 
 
+def validate_macos_signing_options(signing_identity: str, notary_profile: str) -> None:
+    """Reject a notarization request that cannot produce a notarizable signature."""
+    if notary_profile and signing_identity == "-":
+        raise RuntimeError(
+            "macOS notarization requires a Developer ID signing identity, not ad-hoc '-'. "
+            "Set APPLE_SIGNING_IDENTITY and APPLE_NOTARY_PROFILE."
+        )
+
+
+def macos_codesign_command(
+    app_bundle: Path, signing_identity: str, entitlements: Path
+) -> list[str]:
+    command = [
+        "codesign", "--force", "--deep", "--sign", signing_identity,
+        "--entitlements", str(entitlements),
+    ]
+    if signing_identity != "-":
+        command.extend(["--options", "runtime", "--timestamp"])
+    command.append(str(app_bundle))
+    return command
+
+
+def sign_macos_app(app_bundle: Path, signing_identity: str, entitlements: Path) -> None:
+    """Sign the app bundle, then verify the resulting nested signatures."""
+    run(macos_codesign_command(app_bundle, signing_identity, entitlements), cwd=ROOT)
+    run(
+        ["codesign", "--verify", "--deep", "--strict", "--verbose=2", str(app_bundle)],
+        cwd=ROOT,
+    )
+
+
+def notarize_macos_app(artifact: Path, app_bundle: Path, notary_profile: str) -> None:
+    """Submit the app archive, staple the ticket, and validate Gatekeeper acceptance."""
+    run(
+        [
+            "xcrun", "notarytool", "submit", str(artifact),
+            "--keychain-profile", notary_profile, "--wait",
+        ],
+        cwd=ROOT,
+    )
+    run(["xcrun", "stapler", "staple", str(app_bundle)], cwd=ROOT)
+    run(["xcrun", "stapler", "validate", str(app_bundle)], cwd=ROOT)
+    run(
+        ["spctl", "--assess", "--type", "execute", "--verbose=2", str(app_bundle)],
+        cwd=ROOT,
+    )
+
+
 def package_artifact(app_bundle: Path, target: str, architecture: str) -> Path:
     releases = ROOT / "dist" / "releases"
     releases.mkdir(parents=True, exist_ok=True)
@@ -129,6 +177,13 @@ def main() -> int:
     target = native_platform() if args.platform == "auto" else args.platform
     if target != native_platform():
         raise RuntimeError(f"A {target} desktop build must run on {target}; PyInstaller/Flutter builds are native per operating system.")
+
+    signing_identity = (args.codesign_identity or "-").strip() or "-"
+    notary_profile = (args.notary_profile or "").strip()
+    if target == "macos":
+        # Fail before building the backend/Flutter app if notarization was
+        # requested with an ad-hoc signature, which Apple will reject.
+        validate_macos_signing_options(signing_identity, notary_profile)
 
     if not args.skip_backend:
         run([sys.executable, str(ROOT / "scripts" / "build_backend.py"), "--clean"], cwd=ROOT)
@@ -177,23 +232,15 @@ def main() -> int:
         raise RuntimeError("The standalone Python bootstrap was not copied into the desktop app bundle.")
 
     if target == "macos":
-        signing_identity = (args.codesign_identity or "-").strip() or "-"
-        codesign_cmd = [
-            "codesign", "--force", "--deep", "--sign", signing_identity,
-            "--entitlements", str(FLUTTER_ROOT / "macos" / "Runner" / "Release.entitlements"),
-        ]
-        if signing_identity != "-":
-            codesign_cmd.extend(["--options", "runtime", "--timestamp"])
-        codesign_cmd.append(str(app_bundle))
-        run(codesign_cmd, cwd=ROOT)
+        sign_macos_app(
+            app_bundle,
+            signing_identity,
+            FLUTTER_ROOT / "macos" / "Runner" / "Release.entitlements",
+        )
 
     artifact = package_artifact(app_bundle, target, architecture)
-    notary_profile = (args.notary_profile or "").strip()
     if target == "macos" and notary_profile:
-        if signing_identity == "-":
-            raise RuntimeError("macOS notarization requires a Developer ID signing identity, not ad-hoc '-'.")
-        run(["xcrun", "notarytool", "submit", str(artifact), "--keychain-profile", notary_profile, "--wait"], cwd=ROOT)
-        run(["xcrun", "stapler", "staple", str(app_bundle)], cwd=ROOT)
+        notarize_macos_app(artifact, app_bundle, notary_profile)
         artifact = package_artifact(app_bundle, target, architecture)
 
     run([
@@ -207,6 +254,8 @@ def main() -> int:
     print(f"- Archive: {artifact}")
     if target == "macos" and signing_identity == "-":
         print("Note: this artifact is ad-hoc signed for local testing. Provide APPLE_SIGNING_IDENTITY and APPLE_NOTARY_PROFILE for Gatekeeper distribution.")
+    elif target == "macos" and not notary_profile:
+        print("Note: this artifact is Developer ID signed but not notarized; it is not ready for unrestricted Gatekeeper distribution.")
     return 0
 
 

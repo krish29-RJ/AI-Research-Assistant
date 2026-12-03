@@ -1,7 +1,7 @@
 import 'dart:async';
 
 // ignore: deprecated_member_use
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../services/api_service.dart';
 import '../services/device_assessment_service.dart';

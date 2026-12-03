@@ -215,3 +215,40 @@ def test_browser_hybrid_run_requires_approval_and_sends_the_consent_flag():
     assert "if (!hybridExternalSearchApproved) return;" in ui
     assert "hybrid_external_search_approved: hybridExternalSearchApproved" in ui
     assert "local evidence passages" in ui
+
+
+def test_browser_report_export_keeps_blob_url_alive_until_download_starts():
+    ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    export = ui.split("async function exportReport", 1)[1].split(
+        'document.querySelectorAll("[data-page-link]")', 1
+    )[0]
+    assert export.index("a.click();") < export.index("window.setTimeout")
+    assert "window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);" in export
+    assert "window.URL.revokeObjectURL(url);" not in export
+
+
+def test_browser_ui_requires_confirmation_for_deletes_and_external_installs():
+    ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    pdf_delete = ui.split("async function deleteLibraryPdf", 1)[1].split(
+        "function renderSearxngToggle", 1
+    )[0]
+    history_delete = ui.split("async function deleteResearchHistory", 1)[1].split(
+        "async function checkHealth", 1
+    )[0]
+    model_download = ui.split("async function startModelDownload", 1)[1].split(
+        "async function cancelModelDownload", 1
+    )[0]
+    searxng_action = ui.split("async function runSearxngAction", 1)[1].split(
+        "async function saveAppSettings", 1
+    )[0]
+
+    assert "window.confirm(" in pdf_delete
+    assert "if (!confirmed) return;" in pdf_delete
+    assert "window.confirm(" in history_delete
+    assert "window.confirm(" in model_download
+    assert "window.confirm(" in searxng_action
+    assert 'JSON.stringify({ approved: true })' in searxng_action

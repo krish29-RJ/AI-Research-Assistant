@@ -58,8 +58,10 @@ void main() {
     final client = HttpClient();
     try {
       await expectLater(
-        client.getUrl(Uri.parse('http://127.0.0.1:$port/api/runtime/health')),
-        throwsA(anything),
+        client
+            .getUrl(Uri.parse('http://127.0.0.1:$port/api/runtime/health'))
+            .then((request) => request.close()),
+        throwsA(isA<SocketException>()),
       );
     } finally {
       client.close(force: true);
