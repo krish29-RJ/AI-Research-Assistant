@@ -11,6 +11,7 @@ from typing import Any, Iterator
 
 from .schemas import ResearchReport
 from .runtime.paths import PROJECT_ROOT, get_data_path
+from research_tools.paths import restrict_private_permissions
 
 
 class ResearchHistoryStore:
@@ -24,7 +25,16 @@ class ResearchHistoryStore:
             candidate = Path(configured_path).expanduser()
             self.db_path = candidate if candidate.is_absolute() else PROJECT_ROOT / candidate
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        restrict_private_permissions(self.db_path.parent, is_dir=True)
         self._initialize()
+        self._restrict_db_files()
+
+    def _restrict_db_files(self) -> None:
+        restrict_private_permissions(self.db_path, is_dir=False)
+        for suffix in ("-wal", "-shm", "-journal"):
+            sibling = Path(f"{self.db_path}{suffix}")
+            if sibling.exists():
+                restrict_private_permissions(sibling, is_dir=False)
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.db_path, timeout=10)
@@ -87,6 +97,7 @@ class ResearchHistoryStore:
                     report.model_dump_json(),
                 ),
             )
+        self._restrict_db_files()
         return report_id
 
     def list_reports(self, query: str = "", limit: int = 50) -> list[dict[str, Any]]:

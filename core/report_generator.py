@@ -39,10 +39,14 @@ class ReportGenerator:
     @staticmethod
     def _finding_text(finding: str, references: dict[str, int]) -> str:
         text = str(finding or "")
-        # Agent findings carry their internal source IDs as a private marker.
-        for evidence_id, number in references.items():
+        # Replace longest evidence IDs first so ev_1 cannot corrupt ev_10.
+        for evidence_id, number in sorted(references.items(), key=lambda item: len(item[0]), reverse=True):
             text = text.replace(f"[{evidence_id}]", f"[{number}]")
-            text = text.replace(evidence_id, f"[{number}]")
+            text = re.sub(
+                rf"(?<![A-Za-z0-9_]){re.escape(evidence_id)}(?![A-Za-z0-9_])",
+                f"[{number}]",
+                text,
+            )
         return re.sub(r"\s+", " ", text).strip()
 
     @staticmethod
@@ -135,6 +139,9 @@ class ReportGenerator:
             f"The run used {md(report.mode.value.replace('_', ' '))} research. It recorded {len(report.execution_trace)} internal workflow steps and {report.total_retries} retry attempt(s).",
             "Search-result snippets and bibliographic records are not full-text review. Textual support checks are heuristic and do not replace expert assessment of the original sources.",
         ])
+        if report.provider_notices:
+            lines.extend(["", "## Source Notices", ""])
+            lines.extend(f"- {md(notice)}" for notice in report.provider_notices)
         return "\n".join(lines)
 
     @staticmethod
@@ -183,6 +190,12 @@ class ReportGenerator:
                 f"{(' · ' + esc(evidence.citation)) if evidence.citation else ''}</p>"
                 f"<p class='links'>{' · '.join(links)}</p>{detail}</article>"
             )
+        notices_html = (
+            "<h2>Source Notices</h2><ul>"
+            + "".join(f"<li>{esc(notice)}</li>" for notice in report.provider_notices)
+            + "</ul>"
+            if report.provider_notices else ""
+        )
         return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Research Report — {esc(report.query)}</title>
@@ -190,13 +203,13 @@ class ReportGenerator:
 :root{{--ink:#172033;--muted:#64748b;--line:#e2e8f0;--primary:#24448f;--paper:#fff;--wash:#f6f8fc}}
 *{{box-sizing:border-box}}body{{margin:0;background:var(--wash);color:var(--ink);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}}
 main{{max-width:940px;margin:32px auto;padding:40px;background:var(--paper);border:1px solid var(--line);border-radius:14px}}
-h1{{font-size:30px;line-height:1.25;color:var(--primary);margin:0 0 16px}}h2{{font-size:21px;margin:32px 0 12px;padding-bottom:7px;border-bottom:1px solid var(--line)}}
+h1{{font-size:30px;line-height:1.25;color:var(--primary);margin:0 0 16px}}h2{{font-size:21px;margin:32px 0 12px;padding-bottom:7px;border-bottom:1px solid var(--line);break-after:avoid}}
 .meta{{color:var(--muted);font-size:13px}}.summary{{padding:18px 20px;background:#eff5ff;border-left:4px solid var(--primary);border-radius:0 9px 9px 0}}
-li{{margin:10px 0}}table{{width:100%;border-collapse:collapse;margin:12px 0 24px}}th,td{{padding:12px;text-align:left;vertical-align:top;border:1px solid var(--line)}}th{{background:#f8fafc}}
+li{{margin:10px 0}}table{{width:100%;border-collapse:collapse;margin:12px 0 24px}}th,td{{padding:12px;text-align:left;vertical-align:top;border:1px solid var(--line)}}th{{background:#f8fafc}}tr{{break-inside:avoid}}
 .status{{font-size:11px;font-weight:700;padding:4px 7px;border-radius:5px}}.supported{{background:#e8f7ed;color:#17633a}}.conflict{{background:#ffeded;color:#9c2424}}.limited{{background:#fff5dd;color:#855410}}
 .source-card{{border:1px solid var(--line);border-radius:9px;padding:16px;margin:12px 0;break-inside:avoid}}.source-card h3{{font-size:16px;margin:0 0 4px}}.source-card .meta{{margin:4px 0 8px}}.links a{{color:var(--primary)}}blockquote{{margin:10px 0 0;padding:12px 15px;background:#f8fafc;border-left:3px solid #cbd5e1;font-style:normal}}.note{{font-size:13px;color:var(--muted)}}
 @media(max-width:680px){{main{{margin:0;padding:22px;border:0;border-radius:0}}h1{{font-size:24px}}table{{display:block;overflow-x:auto}}}}
-@media print{{body{{background:white}}main{{max-width:none;margin:0;padding:0;border:0}}.source-card{{break-inside:avoid}}a{{color:inherit;text-decoration:none}}}}
+@media print{{body{{background:white}}main{{max-width:none;margin:0;padding:0;border:0}}.source-card,tr{{break-inside:avoid}}a{{color:inherit;text-decoration:none}}}}
 </style></head><body><main>
 <h1>Research Report: {esc(report.query)}</h1>
 <p class="meta">{esc(date_str)} · {esc(report.mode.value.replace('_',' ').title())} · Research topic: {esc(report.research_topic or report.query)} · {report.total_sources_consulted} distinct sources · {report.total_retries} retries</p>
@@ -205,6 +218,7 @@ li{{margin:10px 0}}table{{width:100%;border-collapse:collapse;margin:12px 0 24px
 <h2>Claim Assessment</h2><p class="meta">These checks assess cited text using deterministic heuristics. They are not scientific validation or peer review.</p>
 <table><thead><tr><th>Claim</th><th>Assessment</th><th>Supporting sources</th></tr></thead><tbody>{''.join(claims_html)}</tbody></table>
 <h2>Sources</h2>{''.join(source_cards)}
+{notices_html}
 <h2>Method and Limitations</h2><p>The run used {esc(report.mode.value.replace('_',' '))} research and recorded {len(report.execution_trace)} internal workflow steps. Search snippets and bibliographic metadata are not substitutes for reviewing full source documents. Text matching does not prove scientific truth.</p>
 </main></body></html>"""
 
@@ -228,6 +242,7 @@ li{{margin:10px 0}}table{{width:100%;border-collapse:collapse;margin:12px 0 24px
                                  textColor=colors.HexColor("#172033"), spaceBefore=15, spaceAfter=7, keepWithNext=True)
         body = ParagraphStyle("ReportBody", parent=styles["BodyText"], fontSize=9.5, leading=13, spaceAfter=5)
         meta = ParagraphStyle("ReportMeta", parent=body, fontSize=8.5, textColor=colors.HexColor("#64748b"))
+        section_intro = ParagraphStyle("ReportSectionIntro", parent=meta, keepWithNext=True)
         quote_style = ParagraphStyle("ReportQuote", parent=body, leftIndent=12, rightIndent=8,
                                backColor=colors.HexColor("#f8fafc"), borderColor=colors.HexColor("#cbd5e1"),
                                borderWidth=0, borderPadding=7)
@@ -238,8 +253,10 @@ li{{margin:10px 0}}table{{width:100%;border-collapse:collapse;margin:12px 0 24px
             Paragraph(f"{pdf_text(date_str)} · {pdf_text(report.mode.value.replace('_',' ').title())} · "
                       f"Research topic: {pdf_text(report.research_topic or report.query)} · "
                       f"{report.total_sources_consulted} distinct sources · {report.total_retries} retries", meta),
-            Paragraph("Executive Summary", heading),
-            Paragraph(pdf_text(report.executive_summary), body),
+            KeepTogether([
+                Paragraph("Executive Summary", heading),
+                Paragraph(pdf_text(report.executive_summary), body),
+            ]),
             Paragraph("Key Findings", heading),
         ]
         if report.findings:
@@ -249,7 +266,7 @@ li{{margin:10px 0}}table{{width:100%;border-collapse:collapse;margin:12px 0 24px
             story.append(Paragraph("No evidence-backed findings were produced.", body))
         story.extend([
             Paragraph("Claim Assessment", heading),
-            Paragraph("These checks assess cited text using deterministic heuristics. They are not scientific validation or peer review.", meta),
+            Paragraph("These checks assess cited text using deterministic heuristics. They are not scientific validation or peer review.", section_intro),
         ])
         table_data = [["Claim", "Assessment", "Sources"]]
         for claim in report.claims:
@@ -259,8 +276,7 @@ li{{margin:10px 0}}table{{width:100%;border-collapse:collapse;margin:12px 0 24px
                 Paragraph(pdf_text(ReportGenerator._reference_text(claim.evidence_ids, references)), body),
             ])
         if len(table_data) > 1:
-            table = Table(table_data, colWidths=[285, 128, 100], repeatRows=1, hAlign="LEFT")
-            table.setStyle(TableStyle([
+            table_styles = [
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef2f8")),
                 ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
                 ("FONTSIZE", (0, 0), (-1, -1), 8),
@@ -270,7 +286,12 @@ li{{margin:10px 0}}table{{width:100%;border-collapse:collapse;margin:12px 0 24px
                 ("RIGHTPADDING", (0, 0), (-1, -1), 6),
                 ("TOPPADDING", (0, 0), (-1, -1), 6),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-            ]))
+            ]
+            # Prevent individual claim rows from splitting across page boundaries.
+            for row_idx in range(len(table_data)):
+                table_styles.append(("NOSPLIT", (0, row_idx), (-1, row_idx)))
+            table = Table(table_data, colWidths=[285, 128, 100], repeatRows=1, splitByRow=1, hAlign="LEFT")
+            table.setStyle(TableStyle(table_styles))
             story.append(table)
         story.append(Paragraph("Sources", heading))
         for evidence in report.evidence_pool:
@@ -292,16 +313,24 @@ li{{margin:10px 0}}table{{width:100%;border-collapse:collapse;margin:12px 0 24px
             if ReportGenerator._is_metadata_only(evidence):
                 block.append(Paragraph("Metadata-only record; not used as substantive claim evidence.", meta))
             else:
-                block.append(Paragraph(pdf_text(evidence.excerpt.strip()), quote_style))
+                excerpt_text = evidence.excerpt.strip()
+                if len(excerpt_text) > 950:
+                    excerpt_text = excerpt_text[:947].rsplit(" ", 1)[0] + "..."
+                block.append(Paragraph(pdf_text(excerpt_text), quote_style))
             block.append(Spacer(1, 7))
             story.append(KeepTogether(block))
-        story.extend([
+        if report.provider_notices:
+            notice_block = [Paragraph("Source Notices", heading)]
+            for notice in report.provider_notices:
+                notice_block.append(Paragraph(f"• {pdf_text(notice)}", body))
+            story.append(KeepTogether(notice_block))
+        story.append(KeepTogether([
             Paragraph("Method and Limitations", heading),
             Paragraph(
                 f"The run used {pdf_text(report.mode.value.replace('_',' '))} research. "
                 "Search-result snippets and bibliographic records are not full-text review. "
                 "Textual support checks are heuristic and do not establish scientific truth or peer review.", body
             ),
-        ])
+        ]))
         doc.build(story)
         return output_path

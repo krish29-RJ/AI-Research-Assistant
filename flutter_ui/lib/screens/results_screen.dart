@@ -119,9 +119,15 @@ class _ResultsScreenState extends State<ResultsScreen> {
 
     String readerFinding(String value) {
       var result = value;
-      for (final entry in sourceNumbers.entries) {
+      final sortedEntries = sourceNumbers.entries.toList()
+        ..sort((a, b) => b.key.length.compareTo(a.key.length));
+      for (final entry in sortedEntries) {
         result = result.replaceAll('[${entry.key}]', '[${entry.value}]');
-        result = result.replaceAll(entry.key, '[${entry.value}]');
+        final escaped = RegExp.escape(entry.key);
+        result = result.replaceAll(
+          RegExp('(?<![A-Za-z0-9_])$escaped(?![A-Za-z0-9_])'),
+          '[${entry.value}]',
+        );
       }
       return result;
     }
@@ -186,6 +192,22 @@ class _ResultsScreenState extends State<ResultsScreen> {
                   style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                 ),
               ),
+            if (report.providerNotices.isNotEmpty) ...[
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.orange.shade50,
+                  border: Border.all(color: Colors.orange.shade200),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  'Source notices: ${report.providerNotices.join(" • ")}',
+                  style: TextStyle(fontSize: 12, color: Colors.orange.shade900),
+                ),
+              ),
+            ],
 
             // Executive Summary
             const Text(

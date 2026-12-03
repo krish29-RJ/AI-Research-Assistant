@@ -22,6 +22,7 @@ from core.ollama_client import OllamaClient
 from core.report_generator import ReportGenerator
 from core.research_history import ResearchHistoryStore
 from core.runtime.paths import PROJECT_ROOT, get_data_dir
+from research_tools.paths import restrict_private_permissions
 from core.ollama_runtime.manager import OllamaRuntimeError, OllamaRuntimeManager
 from core.ollama_runtime.model_manager import ModelDownloadError, OllamaModelManager
 from core.searxng_runtime.manager import SearXNGError, SearXNGRuntimeManager
@@ -45,7 +46,8 @@ async def app_lifespan(_app: FastAPI):
     # Start only a previously installed per-user SearXNG component. Never
     # install it, bind a network interface, or contact a hosted instance here.
     try:
-        if searxng_runtime.status().get("installed"):
+        searx_status = searxng_runtime.status()
+        if searx_status.get("installed") and searx_status.get("enabled", True):
             try:
                 searxng_runtime.start()
             except SearXNGError as exc:
@@ -96,12 +98,16 @@ UPLOAD_DIR = DATA_DIR / "uploads"
 EXPORT_DIR = DATA_DIR / "exports"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+restrict_private_permissions(DATA_DIR, is_dir=True)
+restrict_private_permissions(UPLOAD_DIR, is_dir=True)
+restrict_private_permissions(EXPORT_DIR, is_dir=True)
 
 
 class PlanRequest(BaseModel):
     query: str = Field(min_length=1, max_length=2000)
     mode: ResearchMode = ResearchMode.ONLINE
     local_pdf_path: Optional[str] = None
+    max_subtasks: int = Field(default=3, ge=1, le=10)
 
 
 class RunResearchRequest(BaseModel):
@@ -110,6 +116,11 @@ class RunResearchRequest(BaseModel):
     local_pdf_path: Optional[str] = None
     max_subtasks: int = Field(default=3, ge=1, le=10)
     auto_extract_top_pdf: bool = True
+    model: Optional[str] = Field(default=None, max_length=160)
+
+
+class SearXNGSettingsRequest(BaseModel):
+    enabled: bool
 
 
 class ExportReportRequest(BaseModel):
@@ -261,6 +272,8 @@ def install_local_searxng(req: SearXNGInstallRequest):
 @app.post("/api/runtime/searxng/start")
 def start_local_searxng():
     try:
+        if hasattr(searxng_runtime, "set_enabled"):
+            return searxng_runtime.set_enabled(True)
         return searxng_runtime.start()
     except SearXNGError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -269,7 +282,20 @@ def start_local_searxng():
 @app.post("/api/runtime/searxng/stop")
 def stop_local_searxng():
     try:
+        if hasattr(searxng_runtime, "set_enabled"):
+            return searxng_runtime.set_enabled(False)
         return searxng_runtime.stop()
+    except SearXNGError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/api/runtime/searxng/settings")
+def update_searxng_settings(req: SearXNGSettingsRequest):
+    """Enable or disable local SearXNG web search consistently."""
+    try:
+        if hasattr(searxng_runtime, "set_enabled"):
+            return searxng_runtime.set_enabled(req.enabled)
+        return searxng_runtime.start() if req.enabled else searxng_runtime.stop()
     except SearXNGError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -292,13 +318,16 @@ def runtime_health():
 def health():
     """Health check endpoint indicating LLM and tool status."""
     ollama_status = ollama.check_health()
+    searx_status = searxng_runtime.status()
+    searx_enabled = bool(searx_status.get("enabled", True))
     return {
         "status": "healthy",
         "stage": "Stage 2: Agent Logic & Backend",
         "owner": "Shivansh Goel",
         "ollama": ollama_status,
         "ai_ready": bool(ollama_status.get("online") and ollama_status.get("model_available")),
-        "web_search_available": bool(searxng_runtime.status().get("api_online")),
+        "web_search_enabled": searx_enabled,
+        "web_search_available": bool(searx_enabled and searx_status.get("api_online")),
         "web_search_provider": "local_searxng",
         "capabilities": [
             "General Web Search (local SearXNG; internet required for external engines)",
@@ -310,6 +339,32 @@ def health():
             "Persistent Local Research History"
         ]
     }
+
+
+def _searxng_web_search_enabled() -> bool:
+    checker = getattr(searxng_runtime, "is_enabled", None)
+    if callable(checker):
+        return bool(checker())
+    return bool(searxng_runtime.status().get("enabled", True))
+
+
+def _validate_requested_model(model_name: Optional[str]) -> Optional[str]:
+    cleaned = (model_name or "").strip()
+    if not cleaned:
+        return None
+    status = ollama.check_health()
+    if not status.get("online"):
+        raise HTTPException(
+            status_code=503,
+            detail="Local Ollama service is offline. Start Ollama before selecting a specific model, or leave model selection on Automatic.",
+        )
+    installed = status.get("available_models") or []
+    if not OllamaClient._matches_installed_model(cleaned, installed):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Model '{cleaned}' is not installed in Ollama. Select an installed model or download it first.",
+        )
+    return cleaned
 
 
 def _validate_local_pdf_path(path: Optional[str]) -> Optional[str]:
@@ -327,13 +382,19 @@ def _validate_local_pdf_path(path: Optional[str]) -> Optional[str]:
 
 @app.post("/api/research/plan", response_model=List[SubTask])
 def generate_plan(req: PlanRequest):
-    """Generate subtasks and tool allocation before execution."""
+    """Generate subtasks and tool allocation matching the requested research depth."""
     if not req.query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty.")
     pdf_path = _validate_local_pdf_path(req.local_pdf_path)
     if req.mode in (ResearchMode.OFFLINE_MAC, ResearchMode.HYBRID) and not pdf_path:
         raise HTTPException(status_code=400, detail="Upload a PDF before planning offline or hybrid research.")
-    return agent.planner.create_plan(req.query, mode=req.mode, local_pdf_path=pdf_path)
+    tasks = agent.planner.create_plan(
+        req.query,
+        mode=req.mode,
+        local_pdf_path=pdf_path,
+        include_web=_searxng_web_search_enabled(),
+    )
+    return tasks[:req.max_subtasks]
 
 
 @app.post("/api/research/run", response_model=ResearchReport)
@@ -344,13 +405,16 @@ def run_research(req: RunResearchRequest):
     pdf_path = _validate_local_pdf_path(req.local_pdf_path)
     if req.mode in (ResearchMode.OFFLINE_MAC, ResearchMode.HYBRID) and not pdf_path:
         raise HTTPException(status_code=400, detail="Upload a PDF before running offline or hybrid research.")
+    selected_model = _validate_requested_model(req.model)
     with _research_run_lock:
         report = agent.run(
             query=req.query,
             mode=req.mode,
             local_pdf_path=pdf_path,
             max_subtasks=req.max_subtasks,
-            auto_extract_top_pdf=req.auto_extract_top_pdf
+            auto_extract_top_pdf=req.auto_extract_top_pdf,
+            include_web=_searxng_web_search_enabled(),
+            model=selected_model,
         )
     history_store.save(report)
     return report
@@ -397,6 +461,7 @@ async def upload_pdf(file: UploadFile = File(...)):
 
     max_bytes = int(os.getenv("MAX_PDF_UPLOAD_BYTES", str(50 * 1024 * 1024)))
     os.makedirs(UPLOAD_DIR, exist_ok=True)
+    restrict_private_permissions(Path(UPLOAD_DIR), is_dir=True)
     stored_name = f"{uuid.uuid4().hex}.pdf"
     file_path = os.path.abspath(os.path.join(UPLOAD_DIR, stored_name))
     total = 0
@@ -417,6 +482,7 @@ async def upload_pdf(file: UploadFile = File(...)):
                 if len(header) < 1024:
                     header.extend(chunk[: 1024 - len(header)])
                 destination.write(chunk)
+        restrict_private_permissions(Path(file_path), is_dir=False)
 
         if b"%PDF-" not in bytes(header):
             raise HTTPException(status_code=400, detail="Uploaded file does not contain a valid PDF header.")

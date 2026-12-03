@@ -45,6 +45,17 @@ class OllamaClient:
         self._is_online: Optional[bool] = None
         self._model_available: Optional[bool] = None
 
+    @staticmethod
+    def _matches_installed_model(requested: str, installed_names: list[str]) -> bool:
+        target = (requested or "").strip()
+        if not target:
+            return False
+        if target in installed_names:
+            return True
+        if ":" not in target and f"{target}:latest" in installed_names:
+            return True
+        return False
+
     def check_health(self) -> Dict[str, Any]:
         """Check if local Ollama daemon is accessible and list loaded models."""
         url = f"{self.base_url}/api/tags"
@@ -52,19 +63,22 @@ class OllamaClient:
             req = urllib.request.Request(url, method="GET")
             with urllib.request.urlopen(req, timeout=3) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-                models = [m.get("name") for m in data.get("models", [])]
+                models = [m.get("name") for m in data.get("models", []) if isinstance(m, dict) and m.get("name")]
                 self._is_online = True
-                available = self.model in models or any(
-                    name.split(":")[0] == self.model.split(":")[0] for name in models
-                )
+                available = self._matches_installed_model(self.model, models)
                 self._model_available = available
-                return {
+                result = {
                     "online": True,
                     "available_models": models,
                     "active_model": self.model,
-                    "model_available": available
+                    "model_available": available,
                 }
-        except Exception as e:
+                if not available:
+                    result["error"] = (
+                        f"Configured model '{self.model}' is not installed in Ollama."
+                    )
+                return result
+        except Exception:
             self._is_online = False
             self._model_available = False
             return {
@@ -72,7 +86,7 @@ class OllamaClient:
                 "available_models": [],
                 "active_model": self.model,
                 "model_available": False,
-                "error": str(e)
+                "error": f"Ollama is not reachable at {self.base_url}. Start Ollama to enable local synthesis.",
             }
 
     def generate(self, prompt: str, system: Optional[str] = None, json_format: bool = False) -> str:

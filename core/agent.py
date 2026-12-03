@@ -61,8 +61,34 @@ class AutonomousResearchAgent:
         self.verifier = ClaimVerifier()
         self.execution_trace: List[ExecutionLog] = []
         self._paper_relevance_scores: Dict[str, float] = {}
+        self._provider_notices: List[str] = []
         self.research_topic: str = ""
         self._active_mode = ResearchMode.ONLINE
+
+    @staticmethod
+    def format_provider_error(source: str, code: str, message: str = "") -> str:
+        """Translate technical provider errors into user-readable diagnostics."""
+        src = (source or "").lower()
+        err_code = (code or "").lower()
+        if src == "searxng" or (src == "web" and err_code == "network_error"):
+            return (
+                "Local SearXNG web search is unavailable. Start SearXNG in Device Compatibility "
+                "or continue using academic sources (arXiv and Crossref)."
+            )
+        if err_code == "rate_limited":
+            label = {"arxiv": "arXiv", "crossref": "Crossref"}.get(src, src.title() or "Provider")
+            return f"{label} temporarily rate-limited requests. Try again shortly."
+        if err_code in ("network_error", "upstream_error"):
+            label = {"arxiv": "arXiv", "crossref": "Crossref", "ollama": "Ollama"}.get(src, src.title() or "Service")
+            return f"Could not reach {label}. Check your internet connection or local service status."
+        if err_code == "missing_api_key":
+            return "General web search is not configured."
+        return message or f"{src.title() or 'Provider'} reported an error ({code})."
+
+    def _add_provider_notice(self, notice: str) -> None:
+        cleaned = (notice or "").strip()
+        if cleaned and cleaned not in self._provider_notices:
+            self._provider_notices.append(cleaned)
 
     def log_step(self, action: str, details: Dict[str, Any]):
         step_num = len(self.execution_trace) + 1
@@ -77,7 +103,9 @@ class AutonomousResearchAgent:
         local_pdf_path: Optional[str] = None,
         max_subtasks: int = 3,
         auto_extract_top_pdf: bool = True,
-        auto_verify: bool = True
+        auto_verify: bool = True,
+        include_web: bool = True,
+        model: Optional[str] = None,
     ) -> ResearchReport:
         """
         Main autonomous execution pipeline:
@@ -89,6 +117,7 @@ class AutonomousResearchAgent:
         """
         self.execution_trace = []
         self._paper_relevance_scores = {}
+        self._provider_notices = []
         self.research_topic = ""
         self._active_mode = mode
         # Each report is an isolated run. Do not allow evidence from earlier
@@ -96,6 +125,39 @@ class AutonomousResearchAgent:
         self.offline_analyzer.clear()
         self.log_step("initiate_research", {"query": query, "mode": mode.value})
 
+        previous_model = self.llm.model if hasattr(self.llm, "model") else None
+        if model and hasattr(self.llm, "model"):
+            self.llm.model = model
+            if hasattr(self.llm, "_model_available"):
+                self.llm._model_available = None
+
+        try:
+            return self._run_pipeline(
+                query=query,
+                mode=mode,
+                local_pdf_path=local_pdf_path,
+                max_subtasks=max_subtasks,
+                auto_extract_top_pdf=auto_extract_top_pdf,
+                auto_verify=auto_verify,
+                include_web=include_web,
+            )
+        finally:
+            if model and previous_model is not None and hasattr(self.llm, "model"):
+                self.llm.model = previous_model
+                if hasattr(self.llm, "_model_available"):
+                    self.llm._model_available = None
+
+    def _run_pipeline(
+        self,
+        *,
+        query: str,
+        mode: ResearchMode,
+        local_pdf_path: Optional[str],
+        max_subtasks: int,
+        auto_extract_top_pdf: bool,
+        auto_verify: bool,
+        include_web: bool,
+    ) -> ResearchReport:
         total_retries = 0
         evidence_pool: List[Evidence] = []
         collected_papers: List[Paper] = []
@@ -104,7 +166,9 @@ class AutonomousResearchAgent:
         self._model_summary: Optional[str] = None
 
         # Step 1: Formulate Research Plan
-        tasks = self.planner.create_plan(query, mode=mode, local_pdf_path=local_pdf_path)
+        tasks = self.planner.create_plan(
+            query, mode=mode, local_pdf_path=local_pdf_path, include_web=include_web
+        )
         self.log_step("plan_formulated", {
             "subtask_count": len(tasks),
             "subtasks": [{"id": t.task_id, "goal": t.goal, "tool": t.tool_name, "query": t.query} for t in tasks]
@@ -228,13 +292,16 @@ class AutonomousResearchAgent:
             research_topic=self.research_topic or None,
             mode=mode,
             status="completed",
-            executive_summary=self._generate_executive_summary(query, mode, findings, evidence_pool),
+            executive_summary=self._generate_executive_summary(
+                query, mode, findings, evidence_pool, claims
+            ),
             findings=findings,
             evidence_pool=evidence_pool,
             claims=claims,
             execution_trace=self.execution_trace,
             total_sources_consulted=len(self._unique_source_keys(evidence_pool)),
-            total_retries=total_retries
+            total_retries=total_retries,
+            provider_notices=list(self._provider_notices),
         )
 
         if auto_verify:
@@ -270,6 +337,10 @@ class AutonomousResearchAgent:
         while retries <= task.max_retries:
             res: ToolResult = self.client.search(current_query, sources=sources, limit=3)
 
+            for err in res.errors:
+                self._add_provider_notice(self.format_provider_error(err.source or provider, err.code, err.message))
+
+            no_relevant_hits = False
             # Provider records are not evidence until their title/snippet matches the topic.
             if res.papers:
                 for paper in res.papers:
@@ -311,14 +382,16 @@ class AutonomousResearchAgent:
                     task.status = AgentStepStatus.SUCCESS
                     return True, relevant_papers, retries
 
-                task.status = AgentStepStatus.FAILED
-                self.log_step("no_relevant_sources", {
-                    "task_id": task.task_id,
-                    "query": current_query,
-                    "provider_results": len(res.papers),
-                    "message": "Search providers returned records, but none met the relevance threshold.",
-                })
-                return False, [], retries
+                no_relevant_hits = True
+                if retries >= task.max_retries:
+                    task.status = AgentStepStatus.FAILED
+                    self.log_step("no_relevant_sources", {
+                        "task_id": task.task_id,
+                        "query": current_query,
+                        "provider_results": len(res.papers),
+                        "message": "Search providers returned records, but none met the relevance threshold.",
+                    })
+                    return False, [], retries
 
             # Credential, account-limit, and local SearXNG connection failures
             # are configuration/runtime issues; do not spend retries on them.
@@ -328,7 +401,7 @@ class AutonomousResearchAgent:
                  or (provider == "web" and error.source == "searxng" and error.code == "network_error")),
                 None,
             )
-            if fatal_error:
+            if fatal_error and not no_relevant_hits:
                 task.status = AgentStepStatus.FAILED
                 self.log_step("provider_unavailable", {
                     "task_id": task.task_id,
@@ -338,14 +411,20 @@ class AutonomousResearchAgent:
                 })
                 return False, [], retries
 
-            # Autonomous decision: Search yielded 0 papers or failed
+            # Autonomous decision: Search yielded 0 papers, irrelevant results, or transient failure
             retries += 1
             if retries <= task.max_retries:
                 task.retry_count = retries
                 task.status = AgentStepStatus.RETRY
                 old_query = current_query
-                current_query = self.planner.reformulate_query(old_query, failure_reason=res.status)
-                
+                failure_reason = "irrelevant_results" if no_relevant_hits else res.status
+                current_query = self.planner.reformulate_query(
+                    old_query,
+                    failure_reason=failure_reason,
+                    research_topic=self.research_topic,
+                    attempt=retries,
+                )
+
                 # Keep a web retry on the local SearXNG provider; academic
                 # retries broaden only across scholarly providers.
                 sources = ("web",) if provider == "web" else ("arxiv", "crossref")
@@ -353,7 +432,11 @@ class AutonomousResearchAgent:
                 self.log_step("autonomous_retry_decision", {
                     "task_id": task.task_id,
                     "attempt": retries,
-                    "reason": f"Initial query yielded status '{res.status}' with 0 papers",
+                    "reason": (
+                        f"Initial query returned {len(res.papers)} paper(s), but none met the relevance threshold"
+                        if no_relevant_hits
+                        else f"Initial query yielded status '{res.status}' with 0 papers"
+                    ),
                     "old_query": old_query,
                     "reformulated_query": current_query,
                     "new_sources": list(sources)
@@ -723,61 +806,71 @@ class AutonomousResearchAgent:
         mode: ResearchMode,
         findings: List[str],
         evidence_pool: List[Evidence],
+        claims: Optional[List[Claim]] = None,
     ) -> str:
-        """Describe only the mode and evidence actually present in this run."""
+        """Synthesize a concise, coherent summary strictly from relevant retrieved evidence."""
         research_sources = self._unique_source_keys(evidence_pool)
-        passages = sum(
-            1 for ev in evidence_pool
-            if ev.source_type in ("arxiv", "crossref", "deep_pdf_chunk", "local_pdf", "web")
-            and is_substantive_evidence(ev.excerpt, source_title=ev.source_title)
-        )
-        if passages == 0:
-            return (
-                f"Research for '{query}' ran in {mode.value} mode, but no relevant evidence "
-                "passages were retrieved from the configured sources. No evidence-backed conclusion can be drawn."
-            )
-
         substantive_evidence = [
             ev for ev in evidence_pool
-            if is_substantive_evidence(ev.excerpt, source_title=ev.source_title)
+            if ev.source_type in ("arxiv", "crossref", "deep_pdf_chunk", "local_pdf", "web")
+            and is_substantive_evidence(ev.excerpt, source_title=ev.source_title)
         ]
+        passages = len(substantive_evidence)
+        if passages == 0:
+            notice_suffix = f" {' '.join(self._provider_notices)}" if self._provider_notices else ""
+            return (
+                f"Research for '{query}' ran in {mode.value} mode, but no relevant evidence "
+                f"passages were retrieved from the configured sources.{notice_suffix}"
+            )
+
         local_passages = sum(ev.source_type == "local_pdf" for ev in substantive_evidence)
         academic_passages = sum(
             ev.source_type in ("arxiv", "crossref", "deep_pdf_chunk")
             for ev in substantive_evidence
         )
         local_sources = sum(key[0] == "local_pdf" for key in research_sources)
-        academic_sources = sum(key[0] == "academic" for key in research_sources)
         if mode == ResearchMode.HYBRID and local_passages and not academic_passages:
             return (
                 f"Hybrid research for '{query}' retrieved {local_passages} passage(s) from "
                 f"{local_sources} uploaded document(s), but no online academic sources met "
-                f"the relevance threshold for '{self.research_topic}'. The report therefore "
-                "does not claim an external literature comparison."
+                f"the relevance threshold for '{self.research_topic}'. No external literature "
+                "comparison is claimed."
             )
 
         if self._model_summary:
-            return (
-                f"Local model synthesis for '{query}' in {mode.value} mode: "
-                f"{self._model_summary} Retrieved {passages} evidence passage(s) from "
-                f"{len(research_sources)} distinct source(s). Claims are linked to their "
-                "referenced excerpts and are subject to the displayed verification status."
-            )
+            return f"Local model synthesis ({mode.value}): {self._model_summary.strip()}"
 
+        # Extractive coherent summary: distill top non-redundant evidence sentences
+        # rather than appending unrelated boilerplate.
         mode_description = {
-            ResearchMode.ONLINE: "online general-web and academic search",
-            ResearchMode.OFFLINE_MAC: "local PDF analysis (offline)",
-            ResearchMode.HYBRID: "combined local-PDF and online academic search",
+            ResearchMode.ONLINE: "online web and academic sources",
+            ResearchMode.OFFLINE_MAC: "offline local PDF analysis",
+            ResearchMode.HYBRID: "combined local PDF and online academic sources",
         }[mode]
-        synthesis_note = (
-            " A validated local-model synthesis was not available, so this report contains source-linked "
-            "extractive findings rather than a generated cross-source comparison."
-            if mode == ResearchMode.HYBRID else ""
+
+        key_points: List[str] = []
+        seen_points = set()
+        for claim in (claims or []):
+            text = " ".join(claim.statement.split()).strip()
+            if text and text.casefold() not in seen_points and claim.evidence_ids:
+                seen_points.add(text.casefold())
+                key_points.append(text.rstrip(".") + ".")
+            if len(key_points) == 2:
+                break
+
+        if not key_points:
+            for ev in sorted(substantive_evidence, key=lambda item: item.relevance_score, reverse=True):
+                first_sentence = re.split(r"(?<=[.!?])\s+", " ".join(ev.excerpt.split()), maxsplit=1)[0].strip()
+                if first_sentence and first_sentence.casefold() not in seen_points:
+                    seen_points.add(first_sentence.casefold())
+                    key_points.append(first_sentence.rstrip(".") + ".")
+                if len(key_points) == 2:
+                    break
+
+        lead = (
+            f"Based on {passages} relevant passage(s) across {len(research_sources)} distinct source(s) "
+            f"using {mode_description}:"
         )
-        return (
-            f"Research for '{query}' used {mode_description}. The run retrieved {passages} "
-            f"evidence passage(s) from {len(research_sources)} distinct source(s). Findings "
-            "are extractive excerpts linked to their source references; verification status "
-            "reflects the available source-relevance, citation and text checks, not independent "
-            f"peer review.{synthesis_note}"
-        )
+        if key_points:
+            return f"{lead} {' '.join(key_points)}"
+        return f"{lead} findings are linked to their source references."

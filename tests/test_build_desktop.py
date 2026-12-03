@@ -36,7 +36,7 @@ def test_already_thin_macos_launcher_skips_thinning(
 
     assert result == executable
     assert [command[1] for command in subprocess_commands] == ["-info"]
-    assert run_commands == [["lipo", "-verify_arch", "arm64", str(executable)]]
+    assert run_commands == [["lipo", str(executable), "-verify_arch", "arm64"]]
     assert not executable.with_name(executable.name + ".thin").exists()
 
 
@@ -63,7 +63,7 @@ def test_universal_macos_launcher_is_thinned_to_requested_slice(
     assert result == executable
     assert executable.read_bytes() == b"arm64 slice"
     assert run_commands[0][:3] == ["lipo", "-thin", "arm64"]
-    assert run_commands[1] == ["lipo", "-verify_arch", "arm64", str(executable)]
+    assert run_commands[1] == ["lipo", str(executable), "-verify_arch", "arm64"]
 
 
 def test_macos_launcher_missing_requested_slice_fails_clearly(

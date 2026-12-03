@@ -76,5 +76,6 @@ class ResearchReport(BaseModel):
     execution_trace: List[ExecutionLog]
     total_sources_consulted: int
     total_retries: int
+    provider_notices: List[str] = Field(default_factory=list)
     created_at: float = Field(default_factory=time.time)
     history_id: Optional[str] = None

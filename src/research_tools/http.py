@@ -106,14 +106,27 @@ class HttpClient:
                     if attempt < self.retries and not (source == "searxng" and isinstance(exc, requests.ConnectionError)):
                         time.sleep(min(2 ** attempt, 8))
                         continue
-                    raise ToolFailure("network_error", str(exc), source, True) from exc
+                    raise ToolFailure("network_error", self._friendly_network_error(source, exc), source, True) from exc
             try:
                 yield response
             except requests.RequestException as exc:
                 # Streaming failures are surfaced; callers can retry the whole operation.
-                raise ToolFailure("network_error", str(exc), source, True) from exc
+                raise ToolFailure("network_error", self._friendly_network_error(source, exc), source, True) from exc
             finally:
                 response.close()
+
+    @staticmethod
+    def _friendly_network_error(source: str, exc: requests.RequestException) -> str:
+        if source == "searxng":
+            if isinstance(exc, requests.Timeout):
+                return "Local SearXNG timed out while querying external search engines."
+            return "Local SearXNG is not reachable. Start it in Device Compatibility or check its service status."
+        label = {"arxiv": "arXiv", "crossref": "Crossref"}.get(source, source or "Remote service")
+        if isinstance(exc, requests.Timeout):
+            return f"{label} timed out. Check your internet connection or try again."
+        if isinstance(exc, requests.ConnectionError):
+            return f"Could not connect to {label}. Check your internet connection."
+        return f"{label} request failed: {exc}"
 
     def read(self, url, *, source, params=None, max_bytes=8 * 1024 * 1024):
         with self.response(url, source=source, params=params) as response:

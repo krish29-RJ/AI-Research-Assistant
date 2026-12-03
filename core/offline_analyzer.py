@@ -12,7 +12,13 @@ from typing import List, Dict, Any, Optional
 from research_tools.pdf import extract_pdf
 from research_tools.models import Document, Chunk, ToolResult
 from .schemas import Evidence
-from .relevance import clean_evidence_excerpt, is_substantive_evidence
+from .relevance import (
+    clean_evidence_excerpt,
+    expand_query_stems,
+    is_substantive_evidence,
+    query_terms,
+    stem_token,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -93,12 +99,18 @@ class OfflinePDFAnalyzer:
             "would", "your", "the", "and", "for", "are", "was", "has", "have",
             "had", "into", "its", "our", "out", "not", "can", "may"
         }
-        tokens = [
-            token.lower()
-            for token in re.findall(r"\b[a-zA-Z0-9_]{2,}\b", query)
-            if token.lower() not in stop_words
-        ]
-        if not tokens:
+        raw_tokens = query_terms(query)
+        if not raw_tokens:
+            raw_tokens = [
+                token.lower()
+                for token in re.findall(r"\b[a-zA-Z0-9_]{2,}\b", query)
+                if token.lower() not in stop_words
+            ]
+        if not raw_tokens:
+            return []
+
+        primary_stems, synonym_map = expand_query_stems(raw_tokens)
+        if not primary_stems:
             return []
 
         scored_chunks = []
@@ -113,16 +125,35 @@ class OfflinePDFAnalyzer:
                 continue
             seen_passages.add(identity)
 
-            matched = {token for token in tokens if re.search(
-                rf"(?<![a-z0-9_]){re.escape(token)}(?![a-z0-9_])",
-                normalized
-            )}
-            if not matched:
+            doc_words = re.findall(r"\b[a-zA-Z0-9_]{2,}\b", normalized)
+            doc_word_set = set(doc_words)
+            doc_stems = [stem_token(word) for word in doc_words]
+            doc_stem_set = set(doc_stems)
+
+            exact_hits = sum(1 for token in raw_tokens if token in doc_word_set)
+            stem_hits = 0
+            synonym_hits = 0
+            frequency = 0
+
+            for stem in primary_stems:
+                if stem in doc_stem_set:
+                    stem_hits += 1
+                    frequency += doc_stems.count(stem)
+                else:
+                    alts = synonym_map.get(stem, set()) - {stem}
+                    matched_alts = alts & doc_stem_set
+                    if matched_alts:
+                        synonym_hits += 1
+                        frequency += sum(doc_stems.count(alt) for alt in matched_alts)
+
+            if stem_hits == 0 and synonym_hits == 0:
                 continue
-            # Reward distinct query-term coverage more than repeated occurrences.
-            coverage = len(matched) / len(set(tokens))
-            frequency = sum(normalized.count(token) for token in matched)
-            score = coverage * 4.0 + min(frequency, 5) * 0.15
+
+            # Weight exact & stemmed term coverage above synonym expansions.
+            coverage = (stem_hits + 0.75 * synonym_hits) / len(primary_stems)
+            exact_bonus = (exact_hits / len(raw_tokens)) * 0.5
+            freq_bonus = min(frequency, 6) * 0.12
+            score = coverage * 4.0 + exact_bonus + freq_bonus
             scored_chunks.append((score, chunk))
 
         scored_chunks.sort(key=lambda item: (item[0], -item[1].page_number), reverse=True)
@@ -143,6 +174,6 @@ class OfflinePDFAnalyzer:
                 excerpt=excerpt,
                 page_number=chunk.page_number,
                 page_label=chunk.page_label,
-                relevance_score=round(min(score / 4.75, 1.0), 2)
+                relevance_score=round(min(score / 5.0, 1.0), 2)
             ))
         return evidence_list

@@ -105,6 +105,7 @@ class ResearchReport {
   final List<Claim> claims;
   final int totalSourcesConsulted;
   final int totalRetries;
+  final List<String> providerNotices;
 
   ResearchReport({
     required this.query,
@@ -117,6 +118,7 @@ class ResearchReport {
     required this.claims,
     required this.totalSourcesConsulted,
     required this.totalRetries,
+    this.providerNotices = const [],
   });
 
   factory ResearchReport.fromJson(Map<String, dynamic> json) {
@@ -135,6 +137,7 @@ class ResearchReport {
           .toList(),
       totalSourcesConsulted: json['total_sources_consulted'] ?? 0,
       totalRetries: json['total_retries'] ?? 0,
+      providerNotices: List<String>.from(json['provider_notices'] ?? []),
     );
   }
 
@@ -172,6 +175,7 @@ class ResearchReport {
           .toList(),
       'total_sources_consulted': totalSourcesConsulted,
       'total_retries': totalRetries,
+      'provider_notices': providerNotices,
     };
   }
 }

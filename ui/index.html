@@ -473,6 +473,23 @@
       <input type="hidden" id="uploadedPdfPath" value="">
     </div>
 
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.9rem; margin-bottom: 1.2rem;">
+      <div>
+        <label for="depthSelect">Research Depth (Subtasks)</label>
+        <select id="depthSelect">
+          <option value="2">Focused (2 subtasks)</option>
+          <option value="3" selected>Standard (3 subtasks)</option>
+          <option value="4">Comprehensive (4 subtasks)</option>
+        </select>
+      </div>
+      <div>
+        <label for="modelSelect">Local AI Model (Installed)</label>
+        <select id="modelSelect">
+          <option value="">Automatic (default or extractive fallback)</option>
+        </select>
+      </div>
+    </div>
+
     <div class="button-group">
       <button class="btn-primary" id="runBtn" onclick="runResearch()">Run Research</button>
       <button class="btn-secondary" onclick="previewPlan()">Preview Plan</button>
@@ -534,6 +551,7 @@
     </div>
 
     <p id="researchTopicLabel" class="history-empty"></p>
+    <div id="providerNoticesBox" style="display:none; background:var(--warn-bg); color:var(--warn-text); padding:0.75rem 1rem; border-radius:6px; margin-bottom:1rem; font-size:0.86rem;"></div>
     <h3>Executive Summary</h3>
     <div id="executiveSummary" class="summary-box"></div>
 
@@ -690,7 +708,8 @@
 
     let label = "Unavailable";
     let tone = "warning";
-    if (status.api_online === true) {
+    const enabled = status.enabled !== false;
+    if (status.api_online === true && enabled) {
       label = "Running";
       tone = "ready";
       const version = status.version ? ` · ${status.version}` : "";
@@ -698,6 +717,12 @@
       message.textContent = `Local general web search is ready${version}${endpoint}.`;
       document.getElementById("searxngDescription").textContent = "Online Mode uses this device's local SearXNG service for general web search, alongside arXiv and Crossref.";
       document.getElementById("searxngNote").textContent = "SearXNG runs locally on this device. Search queries are sent to external search engines; uploaded PDFs and research history are not sent to SearXNG.";
+    } else if (!enabled && status.installed === true) {
+      label = "Disabled";
+      tone = "warning";
+      message.textContent = "Local SearXNG web search is disabled. Online Mode will use arXiv and Crossref only until you re-enable it.";
+      document.getElementById("searxngDescription").textContent = "Local SearXNG is installed but disabled by your setting.";
+      document.getElementById("searxngNote").textContent = "Enable SearXNG to include general web search in Online Mode.";
     } else if (installActive) {
       label = "Installing";
       tone = "warning";
@@ -744,28 +769,34 @@
       progressLabel.textContent = "";
     }
 
-    button.disabled = searxngActionBusy || installActive || (status.source_present === true && status.installed !== true);
     button.dataset.action = "";
+    let disableButton = searxngActionBusy || installActive || (status.source_present === true && status.installed !== true);
     if (searxngActionBusy) {
       button.textContent = "Working…";
     } else if (installActive) {
       button.textContent = "Installing SearXNG…";
+    } else if (!enabled && status.installed === true) {
+      button.dataset.action = "enable";
+      button.textContent = "Enable & Start SearXNG";
     } else if (status.api_online === true) {
       if (status.can_stop === true) {
-        button.dataset.action = "stop";
-        button.textContent = "Stop SearXNG started by this app";
+        button.dataset.action = "disable";
+        button.textContent = "Disable & Stop SearXNG";
       } else {
-        button.textContent = "Using existing local SearXNG";
+        button.dataset.action = "disable";
+        button.textContent = "Disable Web Search (External SearXNG)";
       }
     } else if (status.installed === true) {
-      button.dataset.action = "start";
+      button.dataset.action = "enable";
       button.textContent = "Start local SearXNG";
     } else if (status.source_present === true) {
       button.textContent = "Installation needs inspection";
+      disableButton = true;
     } else {
       button.dataset.action = "install";
       button.textContent = "Install SearXNG locally";
     }
+    button.disabled = disableButton;
     scheduleSearxngPoll();
   }
 
@@ -812,22 +843,34 @@
 
     searxngActionBusy = true;
     button.disabled = true;
-    button.textContent = action === "install" ? "Starting installation…" : action === "start" ? "Starting SearXNG…" : "Stopping SearXNG…";
+    button.textContent = action === "install" ? "Starting installation…" : (action === "enable" || action === "start") ? "Enabling SearXNG…" : "Disabling SearXNG…";
     document.getElementById("searxngError").style.display = "none";
     try {
-      const endpoint = action === "install"
-        ? "/api/runtime/searxng/install"
-        : action === "start"
-          ? "/api/runtime/searxng/start"
-          : "/api/runtime/searxng/stop";
-      const response = await fetch(endpoint, action === "install" ? {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ approved: true })
-      } : { method: "POST" });
+      let endpoint = "/api/runtime/searxng/settings";
+      let options = { method: "POST" };
+      if (action === "install") {
+        endpoint = "/api/runtime/searxng/install";
+        options = {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ approved: true })
+        };
+      } else if (action === "enable" || action === "disable") {
+        options = {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: action === "enable" })
+        };
+      } else if (action === "start") {
+        endpoint = "/api/runtime/searxng/start";
+      } else {
+        endpoint = "/api/runtime/searxng/stop";
+      }
+      const response = await fetch(endpoint, options);
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || `Could not ${action} local SearXNG.`);
       await refreshSearxngStatus();
+      await checkHealth();
     } catch (error) {
       const errorText = document.getElementById("searxngError");
       errorText.textContent = error.message;
@@ -838,14 +881,30 @@
     }
   }
 
+  function populateInstalledModels(ollama) {
+    const select = document.getElementById("modelSelect");
+    if (!select) return;
+    const previous = select.value;
+    const installed = Array.isArray(ollama?.available_models) ? ollama.available_models : [];
+    const options = ['<option value="">Automatic (default or extractive fallback)</option>'];
+    for (const modelName of installed) {
+      options.push(`<option value="${escapeHtml(modelName)}">${escapeHtml(modelName)} (Installed)</option>`);
+    }
+    select.innerHTML = options.join("");
+    if (previous && installed.includes(previous)) {
+      select.value = previous;
+    }
+  }
+
   async function checkHealth() {
     try {
       const res = await fetch("/api/health");
       if (res.ok) {
         const data = await res.json();
+        populateInstalledModels(data.ollama);
         const badge = document.getElementById("systemStatus");
         const backendStatus = data.ai_ready
-          ? "Backend and local AI: Ready"
+          ? `Backend and local AI: Ready (${data.ollama?.active_model || ""})`
           : "Backend connected; local AI unavailable";
         let webStatus = "Local SearXNG: Status unavailable";
         try {
@@ -856,7 +915,9 @@
             const installationInProgress = Boolean(
               installState && !["completed", "failed"].includes(installState)
             );
-            if (search.api_online === true || data.web_search_available === true) {
+            if (search.enabled === false) {
+              webStatus = "Local SearXNG: Disabled";
+            } else if (search.api_online === true || data.web_search_available === true) {
               webStatus = "Local SearXNG: Ready";
             } else if (installationInProgress) {
               webStatus = "Local SearXNG: Installation in progress";
@@ -942,6 +1003,7 @@
     panel.style.display = "block";
     list.innerHTML = "<p>Formulating research plan...</p>";
 
+    const depth = Number(document.getElementById("depthSelect").value) || 3;
     try {
       const res = await fetch("/api/research/plan", {
         method: "POST",
@@ -949,7 +1011,8 @@
         body: JSON.stringify({
           query: query,
           mode: currentMode,
-          local_pdf_path: document.getElementById("uploadedPdfPath").value || null
+          local_pdf_path: document.getElementById("uploadedPdfPath").value || null,
+          max_subtasks: depth
         })
       });
       if (!res.ok) {
@@ -975,6 +1038,8 @@
     if ((currentMode === "offline_mac" || currentMode === "hybrid") && !localPdfPath) {
       return alert("Please upload and index a PDF before running this mode.");
     }
+    const depth = Number(document.getElementById("depthSelect").value) || 3;
+    const selectedModel = document.getElementById("modelSelect")?.value || null;
 
     const runBtn = document.getElementById("runBtn");
     runBtn.disabled = true;
@@ -998,8 +1063,9 @@
           query: query,
           mode: currentMode,
           local_pdf_path: localPdfPath || null,
-          max_subtasks: 3,
-          auto_extract_top_pdf: true
+          max_subtasks: depth,
+          auto_extract_top_pdf: true,
+          model: selectedModel
         })
       });
 
@@ -1026,22 +1092,34 @@
       `Sources Consulted: ${report.total_sources_consulted} | Retries: ${report.total_retries}`;
 
     document.getElementById("researchTopicLabel").textContent = report.research_topic ? "Research topic used for source matching: " + report.research_topic : "";
+    const noticesBox = document.getElementById("providerNoticesBox");
+    if (Array.isArray(report.provider_notices) && report.provider_notices.length) {
+      noticesBox.style.display = "block";
+      noticesBox.innerHTML = "<strong>Source notices:</strong> " + report.provider_notices.map(n => escapeHtml(n)).join(" · ");
+    } else {
+      noticesBox.style.display = "none";
+      noticesBox.innerHTML = "";
+    }
     document.getElementById("executiveSummary").textContent = report.executive_summary;
 
     const findingsList = document.getElementById("findingsList");
 
     const sourceNumbers = new Map(report.evidence_pool.map((ev, index) => [ev.id, index + 1]));
+    const sortedSourceEntries = [...sourceNumbers.entries()].sort((a, b) => b[0].length - a[0].length);
     const sourceRefs = ids => {
-      const values = (ids || []).map(id => sourceNumbers.get(id)).filter(Boolean);
+      const values = [...new Set((ids || []).map(id => sourceNumbers.get(id)).filter(Boolean))];
       return values.length ? values.map(number => `[${number}]`).join(", ") : "None";
     };
     const readerText = value => {
       let text = String(value ?? "");
-      for (const [id, number] of sourceNumbers.entries()) {
+      for (const [id, number] of sortedSourceEntries) {
         text = text.split(`[${id}]`).join(`[${number}]`).split(id).join(`[${number}]`);
       }
       return text;
     };
+    findingsList.innerHTML = (report.findings || []).length
+      ? report.findings.map(item => `<li>${escapeHtml(readerText(item))}</li>`).join("")
+      : "<li>No evidence-backed findings were produced.</li>";
     const metadataOnly = ev => {
       const words = String(ev.excerpt || "").match(/\b[A-Za-z][A-Za-z'-]{2,}\b/g) || [];
       const excerptTokens = String(ev.excerpt || "").toLowerCase().match(/[a-z0-9]+/g) || [];

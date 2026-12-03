@@ -87,7 +87,7 @@ def thin_macos_runner(app_bundle: Path, architecture: str) -> Path:
         finally:
             temporary.unlink(missing_ok=True)
 
-    run(["lipo", "-verify_arch", architecture, str(executable)], cwd=ROOT)
+    run(["lipo", str(executable), "-verify_arch", architecture], cwd=ROOT)
     return executable
 
 
@@ -114,6 +114,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("macos", "windows", "linux"), default="auto")
     parser.add_argument("--skip-backend", action="store_true", help="Reuse dist/packaged-backend; intended for quick Flutter-only iterations.")
+    parser.add_argument(
+        "--codesign-identity",
+        default=os.getenv("APPLE_SIGNING_IDENTITY", "-"),
+        help="macOS signing identity (defaults to ad-hoc '-' or APPLE_SIGNING_IDENTITY).",
+    )
+    parser.add_argument(
+        "--notary-profile",
+        default=os.getenv("APPLE_NOTARY_PROFILE", ""),
+        help="Optional notarytool keychain profile for macOS notarization (or APPLE_NOTARY_PROFILE).",
+    )
     args = parser.parse_args()
     target = native_platform() if args.platform == "auto" else args.platform
     if target != native_platform():
@@ -157,16 +167,25 @@ def main() -> int:
         raise RuntimeError("The standalone Python bootstrap was not copied into the desktop app bundle.")
 
     if target == "macos":
-        # Re-seal the app after inserting nested executable code. Ad-hoc signing
-        # is for local validation only; Developer ID signing and notarization
-        # are a separate distribution step requiring the owner's credentials.
-        run([
-            "codesign", "--force", "--deep", "--sign", "-",
+        signing_identity = (args.codesign_identity or "-").strip() or "-"
+        codesign_cmd = [
+            "codesign", "--force", "--deep", "--sign", signing_identity,
             "--entitlements", str(FLUTTER_ROOT / "macos" / "Runner" / "Release.entitlements"),
-            str(app_bundle),
-        ], cwd=ROOT)
+        ]
+        if signing_identity != "-":
+            codesign_cmd.extend(["--options", "runtime", "--timestamp"])
+        codesign_cmd.append(str(app_bundle))
+        run(codesign_cmd, cwd=ROOT)
 
     artifact = package_artifact(app_bundle, target, architecture)
+    notary_profile = (args.notary_profile or "").strip()
+    if target == "macos" and notary_profile:
+        if signing_identity == "-":
+            raise RuntimeError("macOS notarization requires a Developer ID signing identity, not ad-hoc '-'.")
+        run(["xcrun", "notarytool", "submit", str(artifact), "--keychain-profile", notary_profile, "--wait"], cwd=ROOT)
+        run(["xcrun", "stapler", "staple", str(app_bundle)], cwd=ROOT)
+        artifact = package_artifact(app_bundle, target, architecture)
+
     run([
         sys.executable, str(ROOT / "scripts" / "verify_desktop_package.py"),
         str(artifact), "--platform", target, "--architecture", architecture,
@@ -176,8 +195,8 @@ def main() -> int:
     print(f"- Backend sidecar: {backend_destination}")
     print(f"- Python bootstrap: {python_executable}")
     print(f"- Archive: {artifact}")
-    if target == "macos":
-        print("Note: this artifact is ad-hoc signed for testing. It is not notarized and is not ready for unrestricted Gatekeeper distribution.")
+    if target == "macos" and signing_identity == "-":
+        print("Note: this artifact is ad-hoc signed for local testing. Provide APPLE_SIGNING_IDENTITY and APPLE_NOTARY_PROFILE for Gatekeeper distribution.")
     return 0
 
 

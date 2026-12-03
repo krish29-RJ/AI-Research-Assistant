@@ -84,15 +84,23 @@ The `--skip-backend` option on `build_desktop.py` is only for quick Flutter UI i
 
 ## macOS signing and notarization
 
-The local macOS archive is ad-hoc signed after the backend sidecar is copied into the `.app` bundle. This is for development/testing only. It is not notarized and is not ready for unrestricted Gatekeeper distribution. Before public distribution, the owner must configure a real unique bundle identifier, Apple Developer ID Application signing identity, hardened runtime, secure timestamp, notarization credentials and stapling. Apple credentials and signing identities must never be committed to the repository or workflow source.
+The local macOS archive defaults to ad-hoc signing (`-`) when no Developer ID certificate is configured. To produce a signed and notarized public release, configure an Apple Developer ID Application identity and `notarytool` keychain profile:
+
+```bash
+export APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+export APPLE_NOTARY_PROFILE="AC_NOTARY"
+python scripts/build_desktop.py --platform macos
+```
+
+`build_desktop.py` enables hardened runtime (`--options runtime --timestamp`) when a Developer ID identity is set, submits the archive with `xcrun notarytool submit --wait`, staples the ticket to the `.app`, and re-archives the stapled bundle. Apple credentials and signing identities must never be committed to the repository or workflow source.
 
 The current release entitlements enable the sandbox plus network client/server access for the app-owned loopback backend and internet search/installer traffic. Validate those entitlements with the actual distribution signature before release.
 
 ## Remaining release gates
 
-- Push the reviewed changes and run the native Windows and Linux jobs; then download and manually exercise those artifacts. This Mac session cannot execute the Windows/Linux binaries.
+- Push the reviewed changes and run the native Windows, Linux, and Intel macOS CI jobs; then download and manually exercise those artifacts. This Apple Silicon Mac session cannot execute Windows, Linux, or native Intel binaries.
 - Confirm the Windows end-user Visual C++ Redistributable prerequisite and Linux GTK/system-library dependencies on clean target machines.
-- Replace `com.example.aiResearchAssistant` with the final unique product bundle identifier before distribution.
+- Bundle identifiers have been updated from `com.example.*` to `io.github.krish29rj.*` across macOS, Linux, Windows, and Android configurations.
 - Exercise parent-process shutdown on each native OS to confirm that the backend exits when the UI is closed or crashes.
 - Test model/Ollama startup and SearXNG install/search on actual Windows and Linux devices.
 - Test upgrade, data preservation, process shutdown, package uninstall behavior, and storage cleanup without deleting user research history/models.

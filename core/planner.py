@@ -39,7 +39,13 @@ class ResearchPlanner:
     def __init__(self, llm_client: OllamaClient):
         self.llm = llm_client
 
-    def create_plan(self, topic: str, mode: ResearchMode = ResearchMode.ONLINE, local_pdf_path: str = None) -> List[SubTask]:
+    def create_plan(
+        self,
+        topic: str,
+        mode: ResearchMode = ResearchMode.ONLINE,
+        local_pdf_path: str = None,
+        include_web: bool = True,
+    ) -> List[SubTask]:
         """
         Formulate an orchestrated research plan based on topic and operating mode.
         """
@@ -50,9 +56,9 @@ class ResearchPlanner:
         elif mode == ResearchMode.HYBRID:
             return self._plan_hybrid(topic, local_pdf_path)
         else:
-            return self._plan_online(topic)
+            return self._plan_online(topic, include_web=include_web)
 
-    def _plan_online(self, topic: str) -> List[SubTask]:
+    def _plan_online(self, topic: str, *, include_web: bool = True) -> List[SubTask]:
         search_topic = normalize_search_query(topic) or topic.strip()
         prompt = f"Decompose this academic research topic into targeted sub-tasks:\nTopic: {search_topic}"
         raw_res = self.llm.generate(prompt=prompt, system=SYSTEM_PLANNER_PROMPT, json_format=True)
@@ -70,11 +76,13 @@ class ResearchPlanner:
                 )
                 tasks.append(task)
             if tasks:
-                return self._include_general_web_task(tasks, search_topic)
+                return self._include_general_web_task(tasks, search_topic) if include_web else [
+                    task for task in tasks if task.tool_name != "search_web"
+                ]
         except Exception as e:
             logger.warning(f"Failed to parse LLM planner JSON ({e}). Falling back to algorithmic plan.")
 
-        # Robust heuristic academic plan, supplemented with general web search.
+        # Robust heuristic academic plan, supplemented with general web search when enabled.
         fallback_tasks = [
             SubTask(
                 task_id="task_1",
@@ -95,7 +103,7 @@ class ResearchPlanner:
                 query=f"{search_topic} architecture"
             )
         ]
-        return self._include_general_web_task(fallback_tasks, search_topic)
+        return self._include_general_web_task(fallback_tasks, search_topic) if include_web else fallback_tasks
 
     @staticmethod
     def _include_general_web_task(tasks: List[SubTask], search_topic: str) -> List[SubTask]:
@@ -157,10 +165,42 @@ class ResearchPlanner:
             ),
         ]
 
-    def reformulate_query(self, original_query: str, failure_reason: str) -> str:
-        """Conservatively normalize a failed search without dropping entity terms."""
-        normalized = normalize_search_query(original_query)
-        if not normalized:
+    _RETRY_NOISE_TERMS = {
+        "overview", "empirical", "results", "result", "architecture",
+        "methodology", "analysis", "framework", "approach", "detailed",
+    }
+
+    def reformulate_query(
+        self,
+        original_query: str,
+        failure_reason: str,
+        *,
+        research_topic: str = "",
+        attempt: int = 1,
+    ) -> str:
+        """Broaden a failed or off-topic search while keeping core subject terms."""
+        base = normalize_search_query(original_query)
+        terms = [t for t in base.split() if t.casefold() not in self._RETRY_NOISE_TERMS]
+        if not terms:
+            terms = base.split()
+
+        topic_terms = normalize_search_query(research_topic).split() if research_topic else []
+        candidate_terms = terms if terms else topic_terms
+
+        if not candidate_terms:
             return original_query.strip() or "machine learning"
-        terms = normalized.split()
-        return " ".join(terms[:5]) if len(terms) > 5 else normalized
+
+        if attempt >= 2 and len(candidate_terms) > 3:
+            candidate_terms = candidate_terms[:3]
+        elif len(candidate_terms) > 5:
+            candidate_terms = candidate_terms[:5]
+
+        reformulated = " ".join(candidate_terms)
+        # Ensure we actually change the query if it stayed identical to original_query.
+        if reformulated.casefold() == original_query.strip().casefold() and topic_terms:
+            topic_candidate = " ".join(topic_terms[: max(2, min(4, len(topic_terms)))])
+            if topic_candidate.casefold() != reformulated.casefold():
+                return topic_candidate
+        if reformulated.casefold() == original_query.strip().casefold() and len(candidate_terms) > 2:
+            return " ".join(candidate_terms[: max(2, len(candidate_terms) - 1)])
+        return reformulated

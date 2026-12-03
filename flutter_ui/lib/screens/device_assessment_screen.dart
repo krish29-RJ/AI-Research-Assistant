@@ -417,15 +417,14 @@ class _DeviceAssessmentScreenState extends State<DeviceAssessmentScreen> {
       _searxngError = null;
     });
     try {
-      final status = start
-          ? await widget.api.startLocalSearxng()
-          : await widget.api.stopLocalSearxng();
+      final status = await widget.api.setSearxngEnabled(enabled: start);
       if (!mounted) return;
       setState(() => _searxngRuntime = status);
     } catch (error) {
       if (mounted) setState(() => _searxngError = error.toString());
     } finally {
       if (mounted) setState(() => _managingSearxng = false);
+      _syncSearxngPolling();
     }
   }
 
@@ -983,7 +982,16 @@ class _DeviceAssessmentScreenState extends State<DeviceAssessmentScreen> {
                           style: TextStyle(
                               fontSize: 12, color: Colors.grey.shade700)),
                       const SizedBox(height: 10),
-                      if (searxngRuntime['api_online'] == true &&
+                      if (searxngRuntime['enabled'] == false &&
+                          searxngRuntime['installed'] == true)
+                        FilledButton.tonalIcon(
+                          onPressed: _managingSearxng || _searxngInstallActive
+                              ? null
+                              : () => _manageSearxng(start: true),
+                          icon: const Icon(Icons.play_arrow),
+                          label: const Text('Enable & Start local SearXNG'),
+                        )
+                      else if (searxngRuntime['api_online'] == true &&
                           searxngRuntime['can_stop'] == true)
                         OutlinedButton.icon(
                           onPressed: _managingSearxng
@@ -993,9 +1001,13 @@ class _DeviceAssessmentScreenState extends State<DeviceAssessmentScreen> {
                           label: const Text('Stop SearXNG started by this app'),
                         )
                       else if (searxngRuntime['api_online'] == true)
-                        const Text(
-                            'An independently running local SearXNG service is being reused. This app will not stop it.',
-                            style: TextStyle(fontSize: 12))
+                        OutlinedButton.icon(
+                          onPressed: _managingSearxng
+                              ? null
+                              : () => _manageSearxng(start: false),
+                          icon: const Icon(Icons.pause_circle_outline),
+                          label: const Text('Disable external web search'),
+                        )
                       else if (searxngRuntime['installed'] == true)
                         FilledButton.tonalIcon(
                           onPressed: _managingSearxng || _searxngInstallActive

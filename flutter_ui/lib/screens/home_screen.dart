@@ -19,6 +19,9 @@ class _HomeScreenState extends State<HomeScreen> {
   late final ApiService _api;
   final TextEditingController _queryController = TextEditingController();
   String _selectedMode = 'online';
+  int _researchDepth = 3;
+  String? _selectedModel;
+  List<String> _installedModels = [];
   String? _pdfPath;
   String? _selectedPdfName;
   bool _isLoading = false;
@@ -50,6 +53,26 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _api = widget.api ?? ApiService();
     _loadResearchHistory();
+    _loadInstalledModels();
+  }
+
+  Future<void> _loadInstalledModels() async {
+    try {
+      final health = await _api.getHealth();
+      final ollama = (health['ollama'] as Map?)?.cast<String, dynamic>() ?? {};
+      final models = (ollama['available_models'] as List? ?? [])
+          .whereType<String>()
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        _installedModels = models;
+        if (_selectedModel != null && !models.contains(_selectedModel)) {
+          _selectedModel = null;
+        }
+      });
+    } catch (_) {
+      // Health check may fail in widget tests without a running backend.
+    }
   }
 
   Future<void> _loadResearchHistory() async {
@@ -185,6 +208,7 @@ class _HomeScreenState extends State<HomeScreen> {
         query: query,
         mode: _selectedMode,
         localPdfPath: _pdfPath,
+        maxSubtasks: _researchDepth,
       );
       setState(() => _plannedTasks = tasks);
     } catch (e) {
@@ -215,6 +239,8 @@ class _HomeScreenState extends State<HomeScreen> {
         query: query,
         mode: _selectedMode,
         localPdfPath: _pdfPath,
+        maxSubtasks: _researchDepth,
+        model: _selectedModel,
       );
       if (!mounted) return;
       await Navigator.push(
@@ -431,6 +457,68 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 20),
             ],
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<int>(
+                    initialValue: _researchDepth,
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      labelText: 'Research Depth',
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 2,
+                        child: Text('Focused (2 subtasks)'),
+                      ),
+                      DropdownMenuItem(
+                        value: 3,
+                        child: Text('Standard (3 subtasks)'),
+                      ),
+                      DropdownMenuItem(
+                        value: 4,
+                        child: Text('Comprehensive (4 subtasks)'),
+                      ),
+                    ],
+                    onChanged: _isLoading
+                        ? null
+                        : (val) {
+                            if (val != null) {
+                              setState(() => _researchDepth = val);
+                            }
+                          },
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: DropdownButtonFormField<String?>(
+                    initialValue: _installedModels.contains(_selectedModel)
+                        ? _selectedModel
+                        : null,
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      labelText: 'Local AI Model',
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Automatic (or extractive fallback)'),
+                      ),
+                      ..._installedModels.map(
+                        (name) => DropdownMenuItem<String?>(
+                          value: name,
+                          child: Text('$name (Installed)'),
+                        ),
+                      ),
+                    ],
+                    onChanged: _isLoading
+                        ? null
+                        : (val) => setState(() => _selectedModel = val),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
             Row(
               children: [
                 ElevatedButton(

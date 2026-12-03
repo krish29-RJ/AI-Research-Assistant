@@ -117,6 +117,125 @@ def _normalize_token(token: str) -> str:
     return token
 
 
+_IRREGULAR_STEMS = {
+    "photovoltaic": "solar",
+    "photovoltaics": "solar",
+    "pv": "solar",
+    "sunlight": "solar",
+    "accumulators": "battery",
+    "accumulator": "battery",
+    "storing": "stor",
+    "storage": "stor",
+    "stored": "stor",
+    "store": "stor",
+    "stores": "stor",
+    "efficiency": "efficien",
+    "efficient": "efficien",
+    "efficiently": "efficien",
+    "conversion": "convert",
+    "converting": "convert",
+    "converted": "convert",
+    "converts": "convert",
+    "electricity": "electr",
+    "electric": "electr",
+    "electrical": "electr",
+    "generation": "generat",
+    "generating": "generat",
+    "generate": "generat",
+    "generated": "generat",
+    "generates": "generat",
+    "learning": "learn",
+    "learned": "learn",
+    "networks": "network",
+    "neural": "neural",
+    "optimization": "optim",
+    "optimize": "optim",
+    "optimized": "optim",
+    "optimizing": "optim",
+    "analysis": "analy",
+    "analyze": "analy",
+    "analyzed": "analy",
+    "analyzing": "analy",
+    "classification": "classif",
+    "classify": "classif",
+    "classified": "classif",
+    "prediction": "predict",
+    "predicting": "predict",
+    "predicted": "predict",
+    "predictions": "predict",
+    "detection": "detect",
+    "detecting": "detect",
+    "detected": "detect",
+    "performance": "perform",
+    "latency": "speed",
+    "throughput": "speed",
+    "speedup": "speed",
+    "faster": "speed",
+}
+
+_CONCEPT_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "solar": ("photovoltaic", "sunlight"),
+    "photovoltaic": ("solar", "sunlight"),
+    "battery": ("batteries", "accumulator", "cell"),
+    "stor": ("battery", "batteries", "reservoir", "capacitor"),
+    "power": ("energy", "electricity"),
+    "energy": ("power", "electricity"),
+    "electr": ("power", "energy"),
+    "convert": ("transform", "harvest"),
+    "speed": ("latency", "throughput", "runtime"),
+    "error": ("fault", "failure", "bug"),
+    "method": ("approach", "technique", "algorithm"),
+    "approach": ("method", "technique"),
+    "model": ("architecture", "network"),
+    "privacy": ("confidential", "private", "encrypted"),
+}
+
+
+def stem_token(token: str) -> str:
+    """Lightweight deterministic stemmer for lexical retrieval and verification."""
+    word = re.sub(r"[^a-z0-9]", "", token.casefold())
+    if not word:
+        return ""
+    if word in _IRREGULAR_STEMS:
+        return _IRREGULAR_STEMS[word]
+    if len(word) <= 3:
+        return word
+    if len(word) > 5 and word.endswith("ies"):
+        word = word[:-3] + "y"
+    elif len(word) > 4 and word.endswith(("ches", "shes", "xes", "zes")):
+        word = word[:-2]
+    elif len(word) > 4 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        word = word[:-1]
+
+    for suffix in ("ation", "ition", "ments", "ment", "ness", "able", "ible", "ing", "ed", "ly", "er"):
+        if len(word) > len(suffix) + 3 and word.endswith(suffix):
+            word = word[: -len(suffix)]
+            break
+    if word in _IRREGULAR_STEMS:
+        return _IRREGULAR_STEMS[word]
+    return word
+
+
+def expand_query_stems(tokens: Iterable[str]) -> tuple[list[str], dict[str, set[str]]]:
+    """Return primary stems and related concept stems for offline passage matching."""
+    primary: list[str] = []
+    synonym_map: dict[str, set[str]] = {}
+    for raw in tokens:
+        stem = stem_token(raw)
+        if not stem or len(stem) < 2:
+            continue
+        if stem not in primary:
+            primary.append(stem)
+        synonyms = {stem}
+        for key in (raw.casefold(), stem):
+            for alt in _CONCEPT_SYNONYMS.get(key, ()):
+                alt_stem = stem_token(alt)
+                if alt_stem:
+                    synonyms.add(alt_stem)
+        synonym_map[stem] = synonyms
+    return primary, synonym_map
+
+
 def query_terms(query: str) -> list[str]:
     """Return distinctive, normalized terms from a user research request."""
     if not isinstance(query, str):

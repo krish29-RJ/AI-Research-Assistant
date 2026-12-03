@@ -198,6 +198,40 @@ class ApiService {
     return (data as Map).cast<String, dynamic>();
   }
 
+  String _extractErrorDetail(String body, String fallback) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map && decoded['detail'] != null) {
+        return decoded['detail'].toString();
+      }
+    } catch (_) {}
+    return fallback;
+  }
+
+  Future<Map<String, dynamic>> getHealth() async {
+    final res = await _client.get(Uri.parse('$baseUrl/api/health'));
+    if (res.statusCode != 200) {
+      throw Exception('Backend health check failed: ${res.statusCode}');
+    }
+    return (jsonDecode(res.body) as Map).cast<String, dynamic>();
+  }
+
+  Future<Map<String, dynamic>> setSearxngEnabled({
+    required bool enabled,
+  }) async {
+    final response = await _client.post(
+      Uri.parse('$baseUrl/api/runtime/searxng/settings'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'enabled': enabled}),
+    );
+    final data = jsonDecode(response.body);
+    if (response.statusCode != 200) {
+      final message = data is Map ? data['detail'] : null;
+      throw Exception(message ?? 'Could not update local SearXNG settings.');
+    }
+    return (data as Map).cast<String, dynamic>();
+  }
+
   Future<bool> checkHealth() async {
     try {
       final res = await _client.get(Uri.parse('$baseUrl/api/health'));
@@ -211,6 +245,7 @@ class ApiService {
     required String query,
     required String mode,
     String? localPdfPath,
+    int maxSubtasks = 3,
   }) async {
     final res = await _client.post(
       Uri.parse('$baseUrl/api/research/plan'),
@@ -219,6 +254,7 @@ class ApiService {
         'query': query,
         'mode': mode,
         'local_pdf_path': localPdfPath,
+        'max_subtasks': maxSubtasks,
       }),
     );
 
@@ -226,7 +262,12 @@ class ApiService {
       final List data = jsonDecode(res.body);
       return data.map((item) => SubTask.fromJson(item)).toList();
     } else {
-      throw Exception('Failed to generate plan: ${res.body}');
+      throw Exception(
+        _extractErrorDetail(
+          res.body,
+          'Failed to generate plan (${res.statusCode}).',
+        ),
+      );
     }
   }
 
@@ -236,6 +277,7 @@ class ApiService {
     String? localPdfPath,
     int maxSubtasks = 3,
     bool autoExtractTopPdf = true,
+    String? model,
   }) async {
     final res = await _client.post(
       Uri.parse('$baseUrl/api/research/run'),
@@ -246,13 +288,19 @@ class ApiService {
         'local_pdf_path': localPdfPath,
         'max_subtasks': maxSubtasks,
         'auto_extract_top_pdf': autoExtractTopPdf,
+        if (model != null && model.isNotEmpty) 'model': model,
       }),
     );
 
     if (res.statusCode == 200) {
       return ResearchReport.fromJson(jsonDecode(res.body));
     } else {
-      throw Exception('Failed to run research: ${res.body}');
+      throw Exception(
+        _extractErrorDetail(
+          res.body,
+          'Failed to run research (${res.statusCode}).',
+        ),
+      );
     }
   }
 

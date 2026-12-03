@@ -1,1 +1,172 @@
-# Autonomous AI Research Assistant\n\nA research assistant for general web search, arXiv/Crossref academic retrieval, local PDF analysis, evidence-linked claims, and structured report export. Built for the Agentic AI Course Project (AI-IA).\n\n## Current implementation status (December 1, 2026)\n\n- **Python research backend:** automated tests pass; local PDF indexing, online provider retrieval, evidence-linked reports, and Markdown/HTML/PDF export are implemented.\n- **Local model:** Ollama is optional. When the configured model is available, the agent requests evidence-referenced synthesis and rejects unsupported claim references; otherwise it uses extractive findings.\n- **Flutter desktop:** macOS, Windows and Linux runner scaffolds are present, PDF upload uses the backend API, and report export opens a save dialog.\n- **Research history:** every completed run is saved locally in SQLite. Development runs retain the existing `data/research_history.sqlite3`; packaged desktop builds store history and user files in the operating system's per-user application-data folder.\n- **Android:** the Android simulation mode and fake MethodChannel bridge have been removed. The generated Flutter Android platform folder remains only as a basic client scaffold; native on-device AI is not implemented.\n- **Research quality gate:** web and academic records are topic-filtered; metadata-only records and publisher boilerplate are excluded from substantive claim evidence. Deep-PDF passages are ranked by topic relevance across distinct pages. Local-model findings must cite their own supporting passages, and the model receives a source-diverse evidence set.\n- **General web search:** Online Mode uses the user's local SearXNG service alongside arXiv and Crossref. SearXNG runs on loopback on this computer; searches require internet access to external search engines. No Tavily API key or hosted/shared SearXNG service is required. Web results retain their URLs and search-result snippets; they are not treated as full-page extractions or peer-reviewed sources.\n- **Local search runtime:** SearXNG can be installed into a per-user component folder after explicit approval from the Device Compatibility screen. Its native Waitress hosting is experimental; Windows/Linux physical-machine validation remains outstanding.\n- **Desktop packaging:** a macOS ARM64 test package includes a matching ARM64 Flutter launcher, frozen Python backend and standalone CPython bootstrap. The GitHub Actions matrix now targets Apple Silicon Mac, Intel Mac, Windows x64 and Linux x64; only the Apple Silicon package has been built locally so far. The current Mac ZIP is ad-hoc signed and not notarized.\n- **Research verification:** source-topic relevance, citation validity, text overlap, synthetic-demo exclusion and polarity checks are separate heuristic safeguards, not peer review or proof of scientific truth.\n\n## Team Members & Responsibilities\n\n| Stage | Owner | Responsibilities | Status |\n| :--- | :--- | :--- | :--- |\n| **1. Research & Tool Integration** | **Ripunjay Roshan** | arXiv & Crossref APIs, page-aware PDF extraction, failure handling | Completed |\n| **2. Agent Logic & Backend** | **Shivansh Goel** | Planning orchestrator, local Ollama client, autonomous retry loop | Completed |\n| **3. Analysis & Verification** | **Deekshith R** | Citation and evidence verification, contradiction detection, confidence scoring | Completed |\n| **4. UI & Report Generation** | **Pranav Singh** | Flutter UI, desktop interface, multi-format report exporter (MD/HTML/PDF) | Completed |\n\n---\n\n## Architecture Overview\n\n```\nUser / UI Input\n      │\n      ▼\nResearch Planner (core/planner.py)\n  ├── Decomposes topic into targeted subtasks\n  └── Selects tools based on execution mode\n      │\n      ▼\nAutonomous Agent Loop (core/agent.py)\n  ├── Tool Execution: local SearXNG web + arXiv & Crossref search (src/research_tools/)\n  ├── Deep PDF Text Extraction with page numbers\n  ├── Autonomous Self-Correction: Query reformulation & retry on failure\n  └── Local PDF Indexer\n      │\n      ▼\nEvidence & Claim Verification (core/verification.py)\n  ├── Filters academic sources by title/abstract relevance before evidence collection\n  ├── Resolves assertions against retrieved evidence excerpts after checking source relevance\n  ├── Verifies citation page numbers and DOIs\n  └── Flags contradiction terms and adjusts confidence scores\n      │\n      ▼\nReport Generation & Interface (core/report_generator.py, ui/, flutter_ui/)\n  ├── Executive Summary & Key Findings\n  ├── Claim Assessment (Textually Supported · Possible Conflict · Insufficient Evidence)\n  └── Multi-Format Export: Markdown (.md), HTML (.html), PDF (.pdf)\n```\n\n---\n\n## Quick Start\n\n### 1. Prerequisites and Setup\nPython 3.10 or newer is required.\n\n```bash\n# Set up virtual environment and install dependencies\npython3 -m venv .venv\nsource .venv/bin/activate\npip install -e '.[dev]'\n```\n\n### 2. Launch the Desktop User Interface\nStart the backend server:\n```bash\npython main.py --serve --port 8000\n```\nOpen `http://127.0.0.1:8000` in your web browser. The interface allows you to:\n- Select between **Online**, **Offline**, and **Hybrid** research modes.\n- Enter research topics or upload local PDF documents.\n- Preview decomposed subtasks before running.\n- Inspect real-time execution traces, findings, and verified claims.\n- Download reports directly in Markdown, HTML, or PDF format.\n- Browse, search, reopen, and delete locally saved research history.\n\n### 3. Install local general web search (optional)\n\nAfter launching the Flutter desktop app in step 5, use its **Device\nCompatibility** screen to install local SearXNG. The browser-only `main.py`\nUI does not expose the component installer.\n\nOnline Mode uses a local SearXNG instance for general web search alongside\narXiv and Crossref. Run the Flutter desktop app, open **Device Compatibility**,\nreview the **Local SearXNG manager**, and explicitly approve **Install SearXNG\nlocally**. The app downloads the pinned source and Python dependencies into\nthe current user's application-data folder, creates a private environment and\nstarts the search service on `127.0.0.1:18888`. No Docker, administrator\npermissions, system service or hosted search instance is used.\n\nOnline search requires internet access because SearXNG queries external search\nengines. It remains local software; private PDFs and research history are not\nsent to SearXNG. The native Waitress hosting path is experimental; physical\nWindows and Linux verification is still required. See\n[`docs/SEARXNG_LOCAL_RUNTIME.md`](docs/SEARXNG_LOCAL_RUNTIME.md).\n\nFor local development, you can optionally override the loopback port with\n`SEARXNG_BASE_URL=http://127.0.0.1:18888`. Remote endpoints are rejected.\n\n### 4. Configure the optional local model\n\nInstall and start Ollama, then ensure the configured model is available:\n\n    ollama serve\n    ollama pull qwen3.5:9b\n\nThe default is qwen3.5:9b. Override it with OLLAMA_MODEL, or set\nOLLAMA_BASE_URL, OLLAMA_TIMEOUT_SEC (default 180 seconds), and OLLAMA_NUM_PREDICT (default 1,024 tokens) when needed. Generation output is bounded to keep local 9B inference predictable on CPU/unified-memory laptops. Ollama is local; the\napplication does not send private offline PDFs to a hosted model.\n\n### 5. Run the macOS Flutter desktop application\n\n    cd flutter_ui\n    flutter pub get\n    flutter run -d macos\n\nThe Flutter project includes macOS, Windows, Linux and Android platform scaffolding. The Android\nplatform folder is a client scaffold only; the Android simulation mode and\nnative on-device inference bridge are not part of the application.\n\n### 6. Build a downloadable desktop package\n\nRun this on the target operating system. Build the Windows app on Windows, the\nLinux app on Linux, and the macOS app on macOS; these native builds are not\ncross-compiled from one machine.\n\n```bash\npython -m pip install -e '.[dev]'\npython -m pip install -r requirements-build.lock\npython scripts/build_desktop.py\n```\n\nThe output is written to `dist/releases/`. Each archive is checked for its required app/backend/Python files and receives a sibling `.manifest.json` containing its SHA-256 digest. The package contains the Flutter\napplication, its local Python backend and a standalone Python runtime for the\nuser-approved SearXNG installer. Ollama and large model weights are not bundled;\neach user's local Ollama installation/model store is detected or installed\nthrough the user-controlled local runtime flow. Research files and history stay\nin the user's application-data folder.\n\nFor macOS, the build creates a native-architecture ZIP such as\n`AI-Research-Assistant-macos-arm64.zip` (Apple Silicon) or\n`AI-Research-Assistant-macos-x86_64.zip` (Intel). The macOS Flutter launcher is thinned to the same architecture as its bundled backend and Python bootstrap. The current test package is ad-hoc\nsigned only; a Developer ID signature, a final bundle identifier and Apple\nnotarization are required before unrestricted public distribution. See\nWindows ZIP users must install the Microsoft Visual C++ v14 Redistributable (x64) first. Linux users need GTK 3 and the system libraries documented in the packaging guide. See [`docs/DESKTOP_PACKAGING.md`](docs/DESKTOP_PACKAGING.md).\n\n### 7. Run Autonomous Research via CLI\n```bash\n# Online research with automatic PDF extraction and export\npython main.py -q "Attention is all you need" -m online \\n  --export-md examples/outputs/attention_report.md \\n  --export-html examples/outputs/attention_report.html \\n  --export-pdf examples/outputs/attention_report.pdf\n\n# Offline research using a local PDF document\npython main.py -q "Solar energy" -m offline_mac --pdf examples/sample.pdf \\n  --export-pdf examples/outputs/solar_report.pdf\n```\n\n### 8. Run Automated Test Suite\n```bash\npytest -v\n```\nThe current suite includes Python API, history, verification, and research-tool tests plus Flutter widget/model tests. From flutter_ui, also run flutter analyze and flutter test. Passing automated checks does not replace manual review of source passages.\n\n---\n\n## Directory Structure\n\n```text\n├── api/\n│   └── server.py              # FastAPI backend endpoints (CORS, research run, exports)\n├── core/\n│   ├── searxng_runtime/       # Local, loopback-only SearXNG install and process manager\n│   ├── ollama_runtime/        # Local Ollama lifecycle and approved model downloads\n│   ├── device_assessment/     # Hardware scan, compatibility and model recommendations\n│   ├── runtime/               # Backend process/data path helpers\n│   ├── agent.py               # Autonomous research agent and retry loop\n│   ├── research_history.py   # Local SQLite storage for completed research reports\n│   ├── offline_analyzer.py    # Local PDF query-term indexing with page references\n│   ├── ollama_client.py       # Local Ollama client with heuristic fallback\n│   ├── planner.py             # Query decomposition and document-grounded Hybrid planning\n│   ├── relevance.py           # Topic extraction, query normalization and academic-source filtering\n│   ├── report_generator.py    # Multi-format report exporter (MD, HTML, PDF)\n│   ├── schemas.py             # Pydantic data models (ResearchReport, Claim, Evidence)\n│   └── verification.py        # Claim verification and contradiction detector\n├── flutter_ui/                # macOS, Windows, Linux and Android Flutter client scaffolding\n│   ├── lib/\n│   │   ├── main.dart\n│   │   ├── models/            # Dart representations of ResearchReport and Claims\n│   │   ├── screens/           # Home, Results, and Progress screens\n│   │   └── services/          # HTTP API client and PDF upload/export\n│   └── pubspec.yaml\n├── ui/\n│   └── index.html             # Self-contained zero-dependency desktop web interface\n├── src/research_tools/        # Local SearXNG, arXiv, Crossref, and PDF text extraction tools\n├── tests/                     # Python regression and integration tests\n└── docs/                      # Handover, local runtime, installer and evaluation notes\n```\n\n---\n\n## Evaluation & Viva Preparation\n\n- **How does general web search work?**\n  Online Mode adds one general-web search task through the per-user local SearXNG service alongside academic subtasks. Web snippets retain page URLs and are filtered separately from scholarly records. SearXNG must be installed and running locally; without it, the agent records that web search is unavailable and continues academic retrieval.\n- **Why an agent instead of a fixed script?**\n  A script executes a predetermined pipeline. The autonomous agent evaluates intermediate tool results; if a search yields zero papers or encounters an HTTP error, it autonomously reformulates search terms and switches data providers up to the task retry bound.\n- **How are sources and claims checked?**\n  Academic sources must first pass a separate title/abstract relevance gate against the normalized topic. Claims are then checked for cited-source relevance, citation validity, text overlap, synthetic-demo markers, and basic negation/polarity. Textually supported is a heuristic text-support result, not peer review or proof of scientific truth. Crossref records can be books or chapters; a DOI alone does not prove peer review.\n- **How does Hybrid comparison work?**\n  The uploaded PDF supplies the search topic for local retrieval and both academic providers. When the local model is available, it is instructed to compare local and external evidence, and each finding must cite evidence IDs. If the local model is unavailable, the report explicitly labels the output as extractive rather than claiming a completed comparison.\n- **How does offline mode work?**\n  The offline engine parses PDFs on this device into sentence-aware, character-offset chunks and physical page numbers using pypdf. It retrieves passages through local query-term scoring, filters publisher reuse notices and requires no internet or cloud dependency.\n
+# Autonomous Research Assistant
+
+A local-first research assistant for academic literature retrieval (arXiv, Crossref), local web search (SearXNG), private PDF analysis, evidence-linked claim checking, and structured report export (Markdown, HTML, PDF). Built for the Agentic Course Project.
+
+---
+
+## Team Members & Responsibilities
+
+| Stage | Owner | Responsibilities | Status |
+| :--- | :--- | :--- | :--- |
+| **1. Research & Tool Integration** | **Ripunjay Roshan** | arXiv & Crossref APIs, page-aware PDF extraction, failure handling | Completed |
+| **2. Agent Logic & Backend** | **Shivansh Goel** | Planning orchestrator, local Ollama client, retry loop, runtime managers | Completed |
+| **3. Analysis & Verification** | **Deekshith R** | Citation and evidence verification, contradiction detection, relevance filtering | Completed |
+| **4. UI & Report Generation** | **Pranav Singh** | Flutter desktop UI, embedded web UI, multi-format report exporter (MD/HTML/PDF) | Completed |
+
+---
+
+## Architecture Overview
+
+```text
+User / Desktop UI (Flutter or Browser UI)
+      │
+      ▼
+Research Planner (core/planner.py)
+  ├── Decomposes topic into subtasks matching configured research depth
+  └── Selects tools based on mode (Online, Offline, Hybrid) and SearXNG toggle
+      │
+      ▼
+Research Agent Loop (core/agent.py)
+  ├── Tool Execution: local SearXNG web + arXiv & Crossref search (src/research_tools/)
+  ├── Deep PDF Text Extraction with physical page numbers
+  ├── Query Reformulation & Retry on empty, failed, or irrelevant search results
+  └── Offline PDF Indexer with morphological stem and concept matching
+      │
+      ▼
+Evidence & Claim Verification (core/verification.py)
+  ├── Filters academic sources by title/abstract relevance before evidence collection
+  ├── Verifies every cited evidence ID, physical PDF page number, and DOI/URL
+  └── Checks lexical support and polarity conflicts
+      │
+      ▼
+Report Generation & Export (core/report_generator.py, ui/, flutter_ui/)
+  ├── Coherent evidence-grounded summary & key findings
+  ├── Claim Assessment (Textually Supported · Possible Conflict · Insufficient Evidence)
+  └── Paginated PDF, accessible HTML, and Markdown exports
+```
+
+---
+
+## Dependencies & System Requirements
+
+### Software Dependencies
+- **Python 3.10 – 3.13** (Python 3.12+ recommended; Python 3.13.18 is used for packaged builds)
+- **Python packages** (installed automatically via `pip install -e '.[dev]'`):
+  - Core: `requests`, `pypdf`, `pydantic`, `fastapi`, `uvicorn`, `python-multipart`, `psutil`
+  - Testing & PDF export: `pytest`, `reportlab`, `httpx`
+- **Flutter SDK 3.50.1 (stable)** (only required if running or building the native desktop UI from source)
+- **Optional Local LLM**: [Ollama](https://ollama.com/download)
+- **Platform build tools** (for native desktop packaging only):
+  - **macOS**: Xcode + CocoaPods
+  - **Windows**: Visual Studio 2022 (Desktop development with C++ workload) and Microsoft Visual C++ v14 Redistributable (x64)
+  - **Linux**: `clang`, `cmake`, `ninja-build`, `pkg-config`, `libgtk-3-dev`, `libstdc++-12-dev`
+
+### Model Hardware Requirements (Optional Local Ollama)
+The application operates cleanly in **extractive mode** even when Ollama is not installed. If you enable local model synthesis via Ollama, choose a model that fits your device memory and free disk space:
+
+| Model Tag | Parameters | Approx. Download | Minimum Available RAM | Minimum Free Disk | Hardware Profile |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `qwen3.5:0.8b` | 0.8B | 1.2 – 1.3 GB | 1.8 GB | 4.0 GB | Ultra Low (4–8 GB RAM) |
+| `qwen3.5:2b` | 2B | 2.7 – 3.1 GB | 4.5 GB | 6.0 GB | Entry (8–16 GB RAM) |
+| `qwen3.5:4b` | 4B | 3.3 – 4.0 GB | 7.0 GB | 7.0 GB | Standard (16–32 GB RAM) |
+| `qwen3.5:9b` | 9B | 6.6 – 7.6 GB | 12.0 GB | 10.0 GB | High Performance (32+ GB RAM) |
+
+---
+
+## Installation & Quick Start
+
+### 1. Clone and Install Python Environment
+```bash
+git clone https://github.com/krish29-RJ/AI-Research-Assistant.git
+cd AI-Research-Assistant
+python3 -m venv .venv
+source .venv/bin/activate   # On Windows: .venv\Scripts\activate
+pip install -e '.[dev]'
+```
+
+### 2. Optional: Set Up Local Ollama
+1. Install Ollama from [https://ollama.com/download](https://ollama.com/download).
+2. Start the local Ollama daemon and pull a model matching your hardware:
+   ```bash
+   ollama serve
+   ollama pull qwen3.5:2b   # Or qwen3.5:9b on 32GB+ machines
+   ```
+3. Optional environment overrides:
+   - `OLLAMA_BASE_URL` (default `http://localhost:11434`, loopback only)
+   - `OLLAMA_MODEL` (default `qwen3.5:9b`; you can also choose any installed model from the UI dropdown)
+   - `OLLAMA_TIMEOUT_SEC` (default `180`)
+   - `OLLAMA_NUM_PREDICT` (default `1024`)
+
+### 3. Launch the Embedded Browser Interface (Fastest Start)
+```bash
+python main.py --serve --port 8000
+```
+Open `http://127.0.0.1:8000` in your browser. From here you can:
+- Choose **Online**, **Offline**, or **Hybrid** mode.
+- Set **Research Depth** (2, 3, or 4 subtasks) — Plan Preview matches this depth.
+- Select any **installed** Ollama model (or leave on Automatic / extractive fallback).
+- Upload local PDFs (stored privately with `0600` owner-only permissions on macOS/Linux).
+- Enable, disable, or install local SearXNG web search.
+- Export reports in Markdown (`.md`), HTML (`.html`), or PDF (`.pdf`).
+
+### 4. Launch the Native Flutter Desktop App
+```bash
+cd flutter_ui
+flutter pub get
+flutter run -d macos   # Or -d windows / -d linux
+```
+The desktop launcher automatically starts and stops the bundled/local Python backend sidecar when the window opens and closes.
+
+### 5. Run Research from the Command Line
+```bash
+# Online research with automatic PDF extraction and export
+python main.py -q "Attention is all you need" -m online \
+  --export-md examples/outputs/attention_report.md \
+  --export-html examples/outputs/attention_report.html \
+  --export-pdf examples/outputs/attention_report.pdf
+
+# Offline research on a local PDF
+python main.py -q "Solar energy" -m offline_mac --pdf examples/sample.pdf \
+  --export-pdf examples/outputs/solar_report.pdf
+```
+
+### 6. Build a Native Desktop Package
+Run on the target OS (native builds are not cross-compiled):
+```bash
+python -m pip install -e '.[dev]'
+python -m pip install -r requirements-build.lock
+python scripts/build_desktop.py
+```
+Archives and SHA-256 manifests are written to `dist/releases/`. For macOS public distribution, set `APPLE_SIGNING_IDENTITY` and `APPLE_NOTARY_PROFILE` before running `build_desktop.py`. See [`docs/DESKTOP_PACKAGING.md`](docs/DESKTOP_PACKAGING.md).
+
+---
+
+## Running Tests
+
+```bash
+# Python backend, verification, PDF, and API regression tests
+pytest -v
+
+# Flutter formatting, static analysis, and widget/unit tests
+cd flutter_ui
+dart format --output=none --set-exit-if-changed lib test
+flutter analyze
+flutter test
+```
+
+---
+
+## Troubleshooting
+
+- **`Local SearXNG is unavailable` in Online Mode**:
+  SearXNG is optional. Either click **Install SearXNG locally** / **Enable & Start SearXNG** in the UI (or Device Compatibility screen), or disable SearXNG so Online Mode queries arXiv and Crossref directly without web search errors.
+- **`Model '...' is not installed in Ollama`**:
+  Run `ollama list` to check installed models, or open **Device Compatibility** in the Flutter app to download a compatible model. Leave the model dropdown on **Automatic** to fall back cleanly to extractive mode if no model is installed.
+- **`Ollama is not reachable on localhost:11434`**:
+  Start the local daemon with `ollama serve` (or launch the Ollama desktop app). Research and verification continue working using extractive synthesis when Ollama is stopped.
+- **`arXiv` or `Crossref` timeout / rate limit**:
+  The backend automatically paces requests (3.1s for arXiv, 1.0s for Crossref) and retries with broadened terms. Check internet connectivity if all academic retries fail.
+- **PDF upload rejected (`HTTP 400` or `413`)**:
+  Ensure the file has a valid `%PDF-` header and is under the 50 MB default limit (`MAX_PDF_UPLOAD_BYTES`). Scanned image-only PDFs without embedded text require OCR prior to upload.
+- **macOS Gatekeeper warning on local test packages**:
+  Local packages built without an Apple Developer ID are ad-hoc signed. Right-click the `.app` and choose **Open**, or sign and notarize with `APPLE_SIGNING_IDENTITY` and `APPLE_NOTARY_PROFILE`.

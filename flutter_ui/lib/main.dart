@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -29,6 +30,7 @@ class ResearchAssistantApp extends StatefulWidget {
 
 class _ResearchAssistantAppState extends State<ResearchAssistantApp> {
   late final BackendProcessService _runtime;
+  AppLifecycleListener? _lifecycleListener;
   ApiService? _api;
   String? _startupError;
   bool _starting = false;
@@ -38,6 +40,12 @@ class _ResearchAssistantAppState extends State<ResearchAssistantApp> {
     super.initState();
     _runtime = widget.runtimeService ?? BackendProcessService();
     if (widget.manageBackend) {
+      _lifecycleListener = AppLifecycleListener(
+        onExitRequested: () async {
+          await _runtime.stop();
+          return AppExitResponse.exit;
+        },
+      );
       _startBackend();
     }
   }
@@ -64,6 +72,7 @@ class _ResearchAssistantAppState extends State<ResearchAssistantApp> {
 
   @override
   void dispose() {
+    _lifecycleListener?.dispose();
     unawaited(_runtime.stop());
     super.dispose();
   }

@@ -5,7 +5,7 @@ import re
 from urllib.parse import urlsplit
 
 from core.schemas import ResearchReport, Claim, Evidence, ExecutionLog
-from core.relevance import clean_evidence_excerpt, evidence_relevance_score, is_substantive_evidence
+from core.relevance import clean_evidence_excerpt, evidence_relevance_score, is_substantive_evidence, stem_token
 
 
 class ClaimVerifier:
@@ -71,17 +71,18 @@ class ClaimVerifier:
         if len(referenced) != len(set(claim.evidence_ids)) or not referenced:
             return self._set_status(claim, "insufficient", 0.15)
 
-        # Do not allow openly labeled demo/fixture text to verify a research claim.
+        # Every cited source must be non-synthetic, substantive, topic-relevant,
+        # and carry a valid citation (including physical PDF page when applicable).
         usable = [
             ev for ev in referenced
             if not self._is_synthetic(ev) and is_substantive_evidence(ev.excerpt, source_title=ev.source_title)
         ]
-        if not usable:
+        if len(usable) != len(referenced):
             return self._set_status(claim, "insufficient", 0.15)
 
         # Source relevance is a separate prerequisite from claim-to-passage matching.
         if research_topic:
-            usable = [
+            relevant = [
                 ev for ev in usable
                 if (
                     ev.source_type not in ("arxiv", "crossref", "deep_pdf_chunk", "web")
@@ -90,8 +91,9 @@ class ClaimVerifier:
                     ) >= (0.35 if ev.source_type == "web" else 0.70)
                 )
             ]
-            if not usable:
+            if len(relevant) != len(usable):
                 return self._set_status(claim, "insufficient", 0.20)
+            usable = relevant
 
         if not all(self._validate_citation(ev) for ev in usable):
             return self._set_status(claim, "insufficient", 0.35)
@@ -155,10 +157,14 @@ class ClaimVerifier:
 
     @classmethod
     def _content_words(cls, text: str) -> set[str]:
-        return {
-            word for word in re.findall(r"\b[a-zA-Z]{3,}\b", text.casefold())
-            if word not in cls.STOP_WORDS and word not in cls.NEGATION_WORDS
-        }
+        stems = set()
+        for word in re.findall(r"\b[a-zA-Z]{3,}\b", text.casefold()):
+            if word in cls.STOP_WORDS or word in cls.NEGATION_WORDS:
+                continue
+            stemmed = stem_token(word)
+            if stemmed:
+                stems.add(stemmed)
+        return stems
 
     @classmethod
     def _is_negated(cls, text: str) -> bool:

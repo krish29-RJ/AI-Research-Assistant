@@ -19,6 +19,16 @@ def get_project_root() -> Path:
 PROJECT_ROOT = get_project_root()
 
 
+def restrict_private_permissions(path: Path, *, is_dir: bool = False) -> None:
+    """Limit POSIX access on local user data directories and private files."""
+    if os.name == "nt":
+        return
+    try:
+        path.chmod(0o700 if is_dir else 0o600)
+    except OSError:
+        pass
+
+
 def get_data_dir(*, create: bool = True) -> Path:
     """Resolve writable local data storage for development or packaged builds."""
     override = os.getenv("AI_RESEARCH_ASSISTANT_DATA_DIR")
@@ -38,6 +48,7 @@ def get_data_dir(*, create: bool = True) -> Path:
     path = path.expanduser().resolve()
     if create:
         path.mkdir(parents=True, exist_ok=True)
+        restrict_private_permissions(path, is_dir=True)
     return path
 
 
@@ -46,6 +57,7 @@ def get_data_path(*parts: str, create_parent: bool = True) -> Path:
     path = get_data_dir(create=create_parent).joinpath(*parts)
     if create_parent:
         path.parent.mkdir(parents=True, exist_ok=True)
+        restrict_private_permissions(path.parent, is_dir=True)
     return path
 
 
@@ -54,4 +66,5 @@ def get_log_dir(*, create: bool = True) -> Path:
     path = get_data_dir(create=create) / "logs"
     if create:
         path.mkdir(parents=True, exist_ok=True)
+        restrict_private_permissions(path, is_dir=True)
     return path

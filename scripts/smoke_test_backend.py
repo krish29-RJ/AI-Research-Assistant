@@ -93,10 +93,10 @@ def main() -> int:
                 html = response.read(300_000).decode("utf-8", errors="replace")
                 assert response.status == 200 and "AI Research Assistant" in html
 
-            status, assessment = get_json(base_url + "/api/device-assessment")
+            status, assessment = get_json(base_url + "/api/device-assessment", timeout=15.0)
             assert status == 200 and "hardware" in assessment
 
-            status, search_runtime = get_json(base_url + "/api/runtime/searxng")
+            status, search_runtime = get_json(base_url + "/api/runtime/searxng", timeout=10.0)
             assert status == 200
             assert search_runtime["base_url"].startswith("http://127.0.0.1:")
             assert search_runtime["bootstrap_python_available"] is True

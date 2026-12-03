@@ -31,6 +31,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from core.runtime.paths import get_data_dir, get_log_dir
+from research_tools.paths import restrict_private_permissions
 
 SEARXNG_COMMIT = "ac80ddb032691c723bdf0ecb4ab71848036a6cb7"
 SEARXNG_VERSION = "2026.11.30+ac80ddb"
@@ -216,12 +217,42 @@ class SearXNGRuntimeManager:
         except (OSError, subprocess.SubprocessError):
             return {"available": False, "version": None, "waitress_available": False}
 
+    def is_enabled(self) -> bool:
+        """Return whether local SearXNG web search is enabled by the user."""
+        pref_path = self.root_dir / "runtime_preferences.json"
+        if not pref_path.is_file():
+            return True
+        try:
+            data = json.loads(pref_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and "enabled" in data:
+                return bool(data["enabled"])
+        except (OSError, ValueError, TypeError):
+            pass
+        return True
+
+    def set_enabled(self, enabled: bool) -> dict[str, Any]:
+        """Persist SearXNG enabled preference and synchronize service state."""
+        target = bool(enabled)
+        self.root_dir.mkdir(parents=True, exist_ok=True)
+        restrict_private_permissions(self.root_dir, is_dir=True)
+        pref_path = self.root_dir / "runtime_preferences.json"
+        pref_path.write_text(json.dumps({"enabled": target}), encoding="utf-8")
+        restrict_private_permissions(pref_path, is_dir=False)
+        if not target:
+            return self.stop()
+        if self.installed:
+            return self.start()
+        return {**self.status(), "action": "enabled"}
+
     def status(self) -> dict[str, Any]:
         api = self._probe()
         managed = self._process is not None and self._process.poll() is None
+        enabled = self.is_enabled()
         python_info = self._check_python_install() if self.installed else {"available": False, "version": None, "waitress_available": False}
         if api.get("online"):
-            state = "running"
+            state = "running" if enabled else "disabled_external_running"
+        elif not enabled and self.installed:
+            state = "disabled"
         elif self.installed and python_info.get("available"):
             state = "installed_not_running"
         elif self.installed:
@@ -231,6 +262,7 @@ class SearXNGRuntimeManager:
         return {
             "platform": self.system,
             "state": state,
+            "enabled": enabled,
             "installed": self.installed and bool(python_info.get("available")),
             "source_present": (self.source_dir / "searx" / "webapp.py").is_file(),
             "source_path": str(self.source_dir),
