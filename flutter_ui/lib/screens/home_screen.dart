@@ -461,6 +461,7 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<int>(
+                    isExpanded: true,
                     initialValue: _researchDepth,
                     decoration: const InputDecoration(
                       border: OutlineInputBorder(),
@@ -469,15 +470,24 @@ class _HomeScreenState extends State<HomeScreen> {
                     items: const [
                       DropdownMenuItem(
                         value: 2,
-                        child: Text('Focused (2 subtasks)'),
+                        child: Text(
+                          'Focused (2 subtasks)',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                       DropdownMenuItem(
                         value: 3,
-                        child: Text('Standard (3 subtasks)'),
+                        child: Text(
+                          'Standard (3 subtasks)',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                       DropdownMenuItem(
                         value: 4,
-                        child: Text('Comprehensive (4 subtasks)'),
+                        child: Text(
+                          'Comprehensive (4 subtasks)',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ],
                     onChanged: _isLoading
@@ -492,6 +502,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: DropdownButtonFormField<String?>(
+                    isExpanded: true,
                     initialValue: _installedModels.contains(_selectedModel)
                         ? _selectedModel
                         : null,
@@ -502,12 +513,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     items: [
                       const DropdownMenuItem<String?>(
                         value: null,
-                        child: Text('Automatic (or extractive fallback)'),
+                        child: Text(
+                          'Automatic (extractive fallback)',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                       ..._installedModels.map(
                         (name) => DropdownMenuItem<String?>(
                           value: name,
-                          child: Text('$name (Installed)'),
+                          child: Text(
+                            '$name (Installed)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ),
                     ],
