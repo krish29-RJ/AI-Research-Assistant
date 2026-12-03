@@ -83,29 +83,29 @@ flutter pub get
 flutter run -d macos
 ```
 
-The app starts and supervises its local Python backend itself. The main window is a native Flutter GUI; it does not need Chrome or Safari. Its PDF Library supports adding PDFs, searching the local library, opening PDFs in the operating system's default PDF viewer, selecting documents for Offline/Hybrid research, and deleting PDFs after an in-app confirmation. Research history, model management, research execution, and report export are also available inside the app.
+The app starts and supervises its local Python backend itself. On launch it checks Ollama, an approved compatible local AI model and SearXNG; missing components require explicit user approval or an official installer handoff before the workspace opens. The native Flutter shell then displays the original `ui/index.html` interface inside an embedded WebView, preserving the existing HTML/CSS/JavaScript design without requiring Chrome or Safari. Native file pickers handle PDF uploads and report-save dialogs, while the page continues to use its existing local `/api/...` routes.
 
 For a packaged build, extract the macOS release ZIP and open `ai_research_assistant.app` directly.
 
 ### Optional: browser-based development and QA interface
 
-The backend still includes a separate HTML interface for legacy browser-based development/testing:
+The same original HTML interface is also available as a browser-based development/QA route:
 
 ```bash
 python main.py --serve --port 8000
 ```
 
-Then open `http://127.0.0.1:8000/dev` in a browser. The API root (`http://127.0.0.1:8000/`) now shows an informational page instead of the old web interface. This is **not** the standalone desktop app. It uses browser-owned confirmation/alert dialogs and browser download/print behavior; use the Flutter app above for the intended desktop experience.
+Then open `http://127.0.0.1:8000/dev` in a browser. The API root (`http://127.0.0.1:8000/`) shows an informational page. This route serves the same source page that the standalone desktop app embeds inside its WebView; it is useful for development and browser QA.
 
-### 3. Install local general web search (optional)
+### 3. Local general web search (desktop prerequisite)
 
-After launching the app, use the relevant screen to review the local manager:
+The desktop first-launch setup checks whether SearXNG is already installed and
+healthy. If it is missing, the setup screen asks for explicit approval before
+downloading the pinned source and dependencies. Existing installations are
+reused. The browser QA interface retains its Settings → SearXNG service manager.
 
-- Flutter desktop: **Device Compatibility** → **Local SearXNG manager**.
-- Optional browser development interface: **Settings** → **SearXNG service manager**.
-
-Both interfaces require explicit approval before downloading and installing
-the local component.
+The CLI and API can still run academic or Offline research without SearXNG;
+the desktop workspace requires the local SearXNG component before opening.
 
 Online Mode uses a local SearXNG instance for general web search alongside
 arXiv and Crossref. After approval in either interface, the app downloads the
@@ -123,9 +123,14 @@ Windows and Linux verification is still required. See
 For local development, you can optionally override the loopback port with
 `SEARXNG_BASE_URL=http://127.0.0.1:18888`. Remote endpoints are rejected.
 
-### 4. Configure the optional local model
+### 4. Configure the local AI model
 
-Install and start Ollama, then ensure the configured model is available:
+The desktop first-launch setup checks Ollama and an installed approved model.
+If Ollama is missing, it opens the official installer for you to install; if an
+approved compatible model is missing, the app asks before downloading it.
+Existing Ollama installations and models are reused.
+
+For manual setup, install and start Ollama, then ensure the configured model is available:
 
     ollama serve
     ollama pull qwen3.5:2b
@@ -158,9 +163,10 @@ mode in the PDF indexing result.
 
 The Flutter project includes macOS, Windows, Linux and Android platform scaffolding. The Android
 platform folder is a client scaffold only; the Android simulation mode and
-native on-device inference bridge are not part of the application. The Flutter
-application is the primary desktop interface; the separate HTML page is for
-legacy browser-based development and QA only.
+native on-device inference bridge are not part of the application. On desktop,
+Flutter provides the native application shell and first-launch setup, while the
+original HTML/CSS/JavaScript workspace is rendered inside an embedded WebView.
+The `/dev` route serves the same page for browser-based QA.
 
 ### 6. Build a downloadable desktop package
 

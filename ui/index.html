@@ -874,7 +874,6 @@
       <button class="btn-secondary" onclick="exportReport('markdown')">Download Markdown (.md)</button>
       <button class="btn-secondary" onclick="exportReport('html')">Download HTML (.html)</button>
       <button class="btn-secondary" onclick="exportReport('pdf')">Download PDF (.pdf)</button>
-      <button class="btn-secondary" onclick="window.print()">Print / Save as PDF</button>
     </div>
   </div>
 
@@ -1193,6 +1192,8 @@
           '<button class="btn-primary" type="button" data-pdf-action="use">Use for Research</button>' +
           '<a href="' + escapeHtml(item.download_url) + '" target="_blank" rel="noopener noreferrer">Open PDF</a>' +
           '<button class="btn-danger" type="button" data-pdf-action="delete">Delete</button>' +
+          '<button class="btn-danger" type="button" data-pdf-action="confirm-delete" hidden>Confirm delete</button>' +
+          '<button class="btn-secondary" type="button" data-pdf-action="cancel-delete" hidden>Cancel</button>' +
           '</div></article>';
       }).join("");
     } catch (error) {
@@ -1212,34 +1213,51 @@
     navigateToPage("research");
   }
 
-  async function deleteLibraryPdf(fileId, button) {
+  async function deleteLibraryPdf(fileId, libraryItem, confirmButton) {
     const item = pdfLibraryItems.find(pdf => pdf.id === fileId);
-    if (!item) return;
-    const confirmed = window.confirm(
-      'Delete "' + item.filename + '" from your local PDF Library? Existing research history and exported reports will be kept.'
-    );
-    if (!confirmed) return;
+    if (!item || !libraryItem || !confirmButton || confirmButton.disabled) return;
 
     const status = document.getElementById("pdfLibraryStatus");
-    if (button) {
-      button.disabled = true;
-      button.textContent = "Deleting…";
-    }
+    confirmButton.disabled = true;
+    confirmButton.textContent = "Deleting…";
+    status.textContent = 'Deleting "' + item.filename + '" from the local PDF Library…';
+
     try {
-      const response = await fetch("/api/library/pdfs/" + encodeURIComponent(fileId), {
-        method: "DELETE"
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.detail || "Could not delete this PDF.");
-      await loadPdfLibrary();
+      const response = await fetch(
+        "/api/library/pdfs/" + encodeURIComponent(fileId),
+        { method: "DELETE" }
+      );
+      const responseText = await response.text();
+      let data = {};
+      if (responseText) {
+        try {
+          data = JSON.parse(responseText);
+        } catch (_) {
+          data = {};
+        }
+      }
+      if (!response.ok) {
+        throw new Error(
+          data.detail || "Delete request failed (HTTP " + response.status + ")."
+        );
+      }
+      if (data.deleted !== true || data.id !== fileId) {
+        throw new Error("The server did not confirm deletion of this PDF.");
+      }
+
+      pdfLibraryItems = pdfLibraryItems.filter(pdf => pdf.id !== fileId);
+      libraryItem.remove();
+      const remaining = document.querySelectorAll("#pdfLibraryList [data-pdf-id]").length;
       status.textContent = data.metadata_deleted === false
         ? '"' + item.filename + '" was deleted, but its metadata sidecar could not be removed.'
-        : '"' + item.filename + '" was deleted from your local PDF Library. Existing research history was kept.';
-    } catch (error) {
-      if (button) {
-        button.disabled = false;
-        button.textContent = "Delete";
+        : '"' + item.filename + '" was deleted from your local PDF Library. Existing research history and exported reports were kept.';
+      if (remaining === 0) {
+        document.getElementById("pdfLibraryList").innerHTML =
+          '<div class="page-empty">Your local PDF library is empty.</div>';
       }
+    } catch (error) {
+      confirmButton.disabled = false;
+      confirmButton.textContent = "Confirm delete";
       status.textContent = "Could not delete PDF: " + error.message;
     }
   }
@@ -1702,6 +1720,8 @@
             <div class="history-item-actions">
               <button class="btn-secondary" type="button" data-history-action="open">Open</button>
               <button class="btn-secondary" type="button" data-history-action="delete" aria-label="Delete saved research">Delete</button>
+              <button class="btn-secondary" type="button" data-history-action="confirm-delete" hidden>Confirm delete</button>
+              <button class="btn-secondary" type="button" data-history-action="cancel-delete" hidden>Cancel</button>
             </div>
           </div>
         `;
@@ -1731,14 +1751,45 @@
     }
   }
 
-  async function deleteResearchHistory(reportId) {
-    if (!window.confirm("Delete this saved research report? This cannot be undone.")) return;
+  async function deleteResearchHistory(reportId, historyItem, confirmButton) {
+    if (!reportId || !historyItem || !confirmButton || confirmButton.disabled) return;
+
     const status = document.getElementById("historyStatus");
+    confirmButton.disabled = true;
+    confirmButton.textContent = "Deleting…";
+    status.textContent = "Deleting saved research report…";
+
     try {
-      const response = await fetch(`/api/research/history/${encodeURIComponent(reportId)}`, { method: "DELETE" });
-      if (!response.ok) throw new Error("Saved report could not be deleted.");
-      await loadResearchHistory();
+      const response = await fetch(
+        `/api/research/history/${encodeURIComponent(reportId)}`,
+        { method: "DELETE" }
+      );
+      const responseText = await response.text();
+      let result = {};
+      if (responseText) {
+        try {
+          result = JSON.parse(responseText);
+        } catch (_) {
+          result = {};
+        }
+      }
+      if (!response.ok) {
+        throw new Error(
+          result.detail || `Delete request failed (HTTP ${response.status}).`
+        );
+      }
+      if (result.deleted !== true) {
+        throw new Error("The server did not confirm that the report was deleted.");
+      }
+
+      historyItem.remove();
+      const remaining = document.querySelectorAll("#historyList [data-history-id]").length;
+      status.textContent = remaining
+        ? "Saved research report deleted."
+        : "Saved research report deleted. No reports remain in this list.";
     } catch (error) {
+      confirmButton.disabled = false;
+      confirmButton.textContent = "Confirm delete";
       status.textContent = `Could not delete report: ${error.message}`;
     }
   }
@@ -2116,9 +2167,39 @@
     const button = event.target.closest("button[data-history-action]");
     const item = button?.closest("[data-history-id]");
     if (!button || !item) return;
+
     const id = item.dataset.historyId;
-    if (button.dataset.historyAction === "open") openResearchHistory(id);
-    if (button.dataset.historyAction === "delete") deleteResearchHistory(id);
+    const action = button.dataset.historyAction;
+    const deleteButton = item.querySelector('[data-history-action="delete"]');
+    const confirmButton = item.querySelector('[data-history-action="confirm-delete"]');
+    const cancelButton = item.querySelector('[data-history-action="cancel-delete"]');
+    const status = document.getElementById("historyStatus");
+
+    if (action === "open") {
+      openResearchHistory(id);
+      return;
+    }
+    if (action === "delete") {
+      deleteButton.hidden = true;
+      confirmButton.hidden = false;
+      cancelButton.hidden = false;
+      status.textContent = "Confirm deletion of this saved research report, or cancel.";
+      confirmButton.focus();
+      return;
+    }
+    if (action === "cancel-delete") {
+      deleteButton.hidden = false;
+      confirmButton.hidden = true;
+      cancelButton.hidden = true;
+      confirmButton.disabled = false;
+      confirmButton.textContent = "Confirm delete";
+      status.textContent = "Deletion cancelled.";
+      deleteButton.focus();
+      return;
+    }
+    if (action === "confirm-delete") {
+      deleteResearchHistory(id, item, confirmButton);
+    }
   });
 
   document.getElementById("pdfLibrarySearchBtn").addEventListener("click", loadPdfLibrary);
@@ -2133,8 +2214,40 @@
     const button = event.target.closest("button[data-pdf-action]");
     const item = button?.closest("[data-pdf-id]");
     if (!button || !item) return;
-    if (button.dataset.pdfAction === "use") useLibraryPdf(item.dataset.pdfId);
-    if (button.dataset.pdfAction === "delete") deleteLibraryPdf(item.dataset.pdfId, button);
+
+    const id = item.dataset.pdfId;
+    const action = button.dataset.pdfAction;
+    const deleteButton = item.querySelector('[data-pdf-action="delete"]');
+    const confirmButton = item.querySelector('[data-pdf-action="confirm-delete"]');
+    const cancelButton = item.querySelector('[data-pdf-action="cancel-delete"]');
+    const status = document.getElementById("pdfLibraryStatus");
+
+    if (action === "use") {
+      useLibraryPdf(id);
+      return;
+    }
+    if (action === "delete") {
+      deleteButton.hidden = true;
+      confirmButton.hidden = false;
+      cancelButton.hidden = false;
+      status.textContent =
+        "Confirm deletion of this PDF. Existing research history and exported reports will be kept, or cancel.";
+      confirmButton.focus();
+      return;
+    }
+    if (action === "cancel-delete") {
+      deleteButton.hidden = false;
+      confirmButton.hidden = true;
+      cancelButton.hidden = true;
+      confirmButton.disabled = false;
+      confirmButton.textContent = "Confirm delete";
+      status.textContent = "PDF deletion cancelled.";
+      deleteButton.focus();
+      return;
+    }
+    if (action === "confirm-delete") {
+      deleteLibraryPdf(id, item, confirmButton);
+    }
   });
   document.getElementById("appSettingsForm").addEventListener("submit", saveAppSettings);
   document.getElementById("searxngEnabled").addEventListener("click", () => {

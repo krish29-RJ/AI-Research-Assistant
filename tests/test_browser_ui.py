@@ -98,10 +98,10 @@ def test_browser_ui_wires_pdf_library_and_persistent_settings():
     assert 'fetch("/api/library/pdfs?limit=200&query="' in ui
     assert 'data-pdf-action="use"' in ui
     assert 'data-pdf-action="delete"' in ui
-    assert "function deleteLibraryPdf(fileId, button)" in ui
+    assert "function deleteLibraryPdf(fileId, libraryItem, confirmButton)" in ui
     assert "window.confirm(" in ui
     assert 'method: "DELETE"' in ui
-    assert 'button.dataset.pdfAction === "delete"' in ui
+    assert 'action === "delete"' in ui
     assert 'fetch("/api/settings")' in ui
     assert 'method: "PUT"' in ui
     assert "appSettings.max_subtasks" in ui
@@ -124,6 +124,9 @@ def test_browser_ui_wires_pdf_library_and_persistent_settings():
     assert 'onclick="exportReport(\'markdown\')"' in ui
     assert 'onclick="exportReport(\'html\')"' in ui
     assert 'onclick="exportReport(\'pdf\')"' in ui
+    assert ui.count('onclick="exportReport(') == 3
+    assert "Print / Save as PDF" not in ui
+    assert "window.print()" not in ui
     assert '<select id="preferredModel" name="preferred_model"' in ui
     assert 'type="text" maxlength="160" autocomplete="off" spellcheck="false"' not in ui
     assert 'id="modelCatalogue"' in ui
@@ -246,9 +249,36 @@ def test_browser_ui_requires_confirmation_for_deletes_and_external_installs():
         "async function saveAppSettings", 1
     )[0]
 
-    assert "window.confirm(" in pdf_delete
-    assert "if (!confirmed) return;" in pdf_delete
-    assert "window.confirm(" in history_delete
+    assert "window.confirm(" not in pdf_delete
+    assert 'data-pdf-action="confirm-delete"' in ui
+    assert 'data-pdf-action="cancel-delete"' in ui
+    assert "data.deleted !== true || data.id !== fileId" in pdf_delete
+    assert "window.confirm(" not in history_delete
+    assert 'data-history-action="confirm-delete"' in ui
+    assert 'data-history-action="cancel-delete"' in ui
+    assert 'action === "confirm-delete"' in ui
     assert "window.confirm(" in model_download
     assert "window.confirm(" in searxng_action
     assert 'JSON.stringify({ approved: true })' in searxng_action
+
+
+def test_pdf_library_delete_uses_inline_confirmation_and_checks_backend_result():
+    ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    delete = ui.split("async function deleteLibraryPdf", 1)[1].split(
+        "function renderSearxngToggle", 1
+    )[0]
+    actions = ui.split(
+        'document.getElementById("pdfLibraryList").addEventListener("click", event => {',
+        1,
+    )[1].split('document.getElementById("appSettingsForm")', 1)[0]
+
+    assert "window.confirm(" not in delete
+    assert 'data-pdf-action="confirm-delete"' in ui
+    assert 'data-pdf-action="cancel-delete"' in ui
+    assert 'action === "confirm-delete"' in actions
+    assert 'action === "cancel-delete"' in actions
+    assert "data.deleted !== true || data.id !== fileId" in delete
+    assert "libraryItem.remove();" in delete
+    assert "Could not delete PDF:" in delete

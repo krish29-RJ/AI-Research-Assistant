@@ -2,15 +2,16 @@
 
 ## Distribution architecture
 
-The desktop application contains three app-owned local pieces:
+The desktop application contains four app-owned local pieces:
 
-1. Flutter native desktop UI. The packaged app launches directly into this GUI and does not open or require a web browser.
-2. A frozen PyInstaller one-folder FastAPI backend sidecar.
-3. A standalone CPython 3.13.18 bootstrap runtime used only when the user explicitly installs local SearXNG and its private dependencies.
+1. Flutter native desktop shell. It starts the local backend, presents the first-launch prerequisite setup, and hosts the product interface in an embedded native WebView.
+2. The original product interface at `ui/index.html`, including its existing HTML, CSS and JavaScript. The packaged app loads this exact page from the local backend's `/dev` route; it does not open Chrome or Safari.
+3. A frozen PyInstaller one-folder FastAPI backend sidecar.
+4. A standalone CPython 3.13.18 bootstrap runtime used only when the user explicitly installs local SearXNG and its private dependencies.
 
-The PDF Library is part of the native Flutter interface. It uses the local PDF API for listing, searching, uploading and deleting managed PDFs; confirmation and status feedback are rendered by Flutter. The OS file picker handles PDF selection and report-save dialogs. Opening a stored PDF uses its local file path and the operating system's default PDF viewer. Desktop platform icons are generated from `packaging/icons/ai_research_assistant.svg`; macOS and Windows use native icon resources, and the Linux bundle ships `app_icon.png` beside its runner so GTK can load it at runtime.
+The original `ui/index.html` remains the visual source of truth. The native Flutter shell is responsible for startup checks and platform integration only. The WebView uses the same loopback origin as the API, so the existing `/api/...` requests continue to work without a hosted service. Native file selection handles the original PDF upload controls, save dialogs handle report downloads, JavaScript confirmation/alert dialogs preserve the existing flows, and external links open in the system browser. Desktop platform icons are generated from `packaging/icons/ai_research_assistant.svg`; macOS and Windows use native icon resources, and the Linux bundle ships `app_icon.png` beside its runner so GTK can load it at runtime.
 
-The separate `ui/index.html` page is retained for legacy browser-based development and QA only. It is served only from the explicit `/dev` route when a developer runs the API server. It is not embedded in or used by the packaged Flutter app; browser-native prompts, alerts, downloads and print behavior in that page do not apply to the native desktop application.
+The same `ui/index.html` page remains available from the explicit `/dev` route for browser-based development and QA. The packaged desktop app also embeds it inside its own window; it is no longer a separate legacy-only interface.
 
 Ollama itself and large AI model files are not copied into the application installer. The app detects/reuses a user's local Ollama installation and model store or offers the user-controlled Ollama installer handoff and model manager. SearXNG source is downloaded and installed locally after explicit approval; it is never hosted by this project.
 
@@ -28,7 +29,7 @@ AI Research Assistant app
   backend/
     ai-research-backend[.exe]
     _internal/                 # PyInstaller Python and native dependencies
-    ui/index.html              # Optional local API landing page
+    ui/index.html              # Original workspace UI loaded by the desktop WebView
     examples/sample.pdf        # Local example input
     python/                    # Standalone CPython used by SearXNG installer
       bin/python3              # macOS/Linux
@@ -77,8 +78,8 @@ PyInstaller is not a cross-compiler. Build each OS on a native runner or machine
 
 - Flutter 3.50.1 stable and platform build tools.
 - macOS: Xcode and CocoaPods as needed by Flutter plugins.
-- Windows build machine: Visual Studio 2022 with Desktop development with C++ workload and a Windows SDK. **End-user prerequisite:** the supported Microsoft Visual C++ v14 Redistributable (x64) must be installed. The ZIP does not silently install system prerequisites. See [Microsoft's latest supported downloads](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist).
-- Linux build machine: clang, CMake, Ninja, pkg-config, GTK 3 development headers, a C++ standard library, `libgles2`, `libgl1-mesa-dri`, `fonts-dejavu-core`, `xvfb` and `xdotool`. Xvfb and xdotool are used only for the headless packaged-app smoke test. **End-user runtime dependencies:** at minimum, the Flutter Linux guide lists `libgtk-3-0`, `libblkid1` and `liblzma5` as common packages; this application also requires the GLESv2 runtime library (`libGLESv2.so.2`, provided by Ubuntu 24.04's `libgles2` package). PDF report export requires a Unicode-capable system font: DejaVu Sans or Liberation Sans on Linux, or Arial on macOS/Windows. The app reports a clear error if no matching font is installed. Other shared libraries can vary by distribution. Check the Flutter shared library and built executable with `ldd` on the target distro. See [Flutter's Linux deployment guidance](https://docs.flutter.dev/platform-integration/linux/building).
+- Windows build machine: Visual Studio 2022 with Desktop development with C++ workload and a Windows SDK. **End-user prerequisites:** the supported Microsoft Visual C++ v14 Redistributable (x64) and Microsoft Edge WebView2 Evergreen Runtime must be installed. Windows 11 normally includes WebView2; Windows 10 1809+ customers may need the official [WebView2 Runtime installer](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). The ZIP does not silently install system prerequisites. See [Microsoft's latest supported downloads](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist).
+- Linux build machine: clang, CMake, Ninja, pkg-config, GTK 3 development headers, **WebKitGTK 4.1 development headers (`libwebkit2gtk-4.1-dev`)**, a C++ standard library, `libgles2`, `libgl1-mesa-dri`, `fonts-dejavu-core`, `xvfb` and `xdotool`. Xvfb and xdotool are used only for the headless packaged-app smoke test. **End-user runtime dependencies:** at minimum, the Flutter Linux guide lists `libgtk-3-0`, `libblkid1` and `liblzma5` as common packages; this application also requires the GLESv2 runtime library (`libGLESv2.so.2`, provided by Ubuntu 24.04's `libgles2`) and WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`). PDF report export requires a Unicode-capable system font: DejaVu Sans or Liberation Sans on Linux, or Arial on macOS/Windows. The app reports a clear error if no matching font is installed. Other shared libraries can vary by distribution. Check the Flutter shared library and built executable with `ldd` on the target distro. See [Flutter's Linux deployment guidance](https://docs.flutter.dev/platform-integration/linux/building).
 
 Run the native build on the current OS:
 
@@ -105,9 +106,9 @@ The `--skip-backend` option on `build_desktop.py` is only for quick Flutter UI i
 
 The local macOS archive is ad-hoc signed after the backend sidecar is copied into the `.app` bundle, and the build verifies the resulting nested code signatures. This is for development/testing only. It is not notarized and is not ready for unrestricted Gatekeeper distribution. The unique bundle identifier `io.github.krish29rj.aiResearchAssistant` is now configured. For public distribution, set `APPLE_SIGNING_IDENTITY` to an installed Developer ID Application identity and `APPLE_NOTARY_PROFILE` to a valid `notarytool` Keychain profile. The build rejects an ad-hoc identity when notarization is requested, signs with the hardened runtime and secure timestamp, submits the package, staples and validates the ticket, then runs a Gatekeeper assessment. Apple credentials and signing identities must never be committed to the repository or workflow source. A Developer ID signature without a notary profile is verified but explicitly reported as not notarized.
 
-The current release entitlements enable the sandbox plus network client/server access for the app-owned loopback backend and internet search/installer traffic. Validate those entitlements with the actual distribution signature before release.
+The macOS direct-download build is intentionally not App Sandbox-enabled. The backend and desktop shell therefore resolve the same per-user Application Support location, allowing an existing SearXNG component installation to be reused instead of creating a second copy inside a bundle-specific container. Network client/server entitlements remain enabled for the app-owned loopback backend and internet search/installer traffic. This is not a Mac App Store configuration; an App Store build would need App Sandbox plus a separate security-scoped data migration/access design. The current test package remains ad-hoc signed and not notarized.
 
-## Local validation snapshot (December 3, 2026)
+## Earlier local validation snapshot before the original UI restoration (December 3, 2026)
 
 The current local working tree has been checked on an Apple Silicon Mac:
 
@@ -125,7 +126,17 @@ The current local working tree has been checked on an Apple Silicon Mac:
 - Issue 15 checks covered scientific Unicode in PDF, unsafe links, empty reports, multi-page pagination and the actual Markdown/HTML/PDF API responses, MIME types and filenames.
 - GitHub Actions run #9 on the pre-fix integration commit failed in the shared Flutter test step: all four matrix jobs reported the deprecated Material imports; Windows also exposed the backend shutdown test that did not call `request.close()`. Both causes are fixed locally and the Python/Flutter checks now pass. The workflow must be rerun after these local changes are committed and pushed; platform-specific builds have not yet been rerun.
 
-The current verified ARM64 archive is `dist/releases/AI-Research-Assistant-macos-arm64.zip` (size: 103,904,427 bytes; SHA-256: `145c4c9bff06345b33c7ba072f7289cab86f49d555541a55014b099285063db0`). Its sibling `.manifest.json` records `verified: true`, the `darwin-arm64` backend target, CPython 3.13.18 and PyInstaller 6.22.3. The app is ad-hoc signed for testing only; it is not notarized.
+That earlier ARM64 archive and its validation results were superseded by the original-UI restoration and first-launch setup work recorded in the latest validation section below.
+
+## Latest local validation — original UI restoration and first-launch setup (December 3, 2026)
+
+- The Flutter desktop shell performs first-launch prerequisite checks, then embeds the original product workspace from `ui/index.html` at the backend's same-origin `/dev` route. The visible macOS Release window was checked. Targeted UI behavior fixes, including inline Delete confirmation for Research History and PDF Library, are maintained in this same HTML/JavaScript source. The packaged `/dev` response and the embedded ZIP copy are byte-for-byte identical to the source (100,702 bytes; SHA-256 `ffac842ffd6025856f556ec2b54b544c5f6668fb96b15ca41e4bc45c2624e972`).
+- First-launch checks detected the existing Ollama service, reused three installed models and retained the configured preferred `qwen3.5:9b` model. The device compatibility policy flags the 9B model because available memory is below the preferred threshold; the app does not automatically download or replace it. The setup flow detected the existing SearXNG source, private venv and settings, started the service on loopback, and reported it ready. No duplicate SearXNG install or model download occurred. A live generic SearXNG JSON search returned HTTP 200 with 24 results; the Wikidata engine timed out while the remaining results were returned.
+- The sandboxed Release build had previously been pointed at a bundle-specific container path, hiding the complete SearXNG install from the earlier Debug app. The direct-download macOS Debug/Profile/Release configurations are now consistently not App Sandbox-enabled, so the app uses the same per-user Application Support folder. This is not an App Store configuration; App Store distribution would need a separate sandbox and security-scoped data migration/access design.
+- Local tests: Python **397 passed** with one existing Starlette/httpx deprecation warning; Flutter **32 passed**; `flutter analyze` reported no issues; Dart formatter reported 28 files and zero changes; page JavaScript `node --check` and `git diff --check` passed. The Windows-only installer shutdown regression test uses a platform-native venv and a controlled fake pip module; its focused test passed locally on macOS and still needs validation on the Windows CI runner.
+- Latest packaged macOS ARM64 Release build: `dist/releases/AI-Research-Assistant-macos-arm64.zip`, **104,426,701 bytes**, SHA-256 `dc688865b14c5a05112f32497b253b3708fe40de544de97bac7b0fa64e841905`. The package verifier passed with `verified: true`; `codesign --verify --deep --strict` passed. The package is ad-hoc signed and not notarized.
+- Public GitHub Actions run #12 for base commit `906c3db` passed both macOS jobs and Linux, but failed Windows at the aforementioned test fixture. The original-UI/WebView changes and local test fix remain uncommitted, so the new WebView integration has not yet passed the native Windows/Linux CI builds. Physical Windows/Linux app installation/runtime validation remains outstanding.
+- Native WebView file selection and report-save dialogs compile and are wired; an actual user-driven PDF chooser and report-save click-through has not been performed. The PDF Library Delete action now uses inline Delete → Confirm delete / Cancel controls, avoiding `window.confirm()` in the embedded WebView. Packaged Release end-to-end verified cancellation keeps a PDF, confirmation removes the selected PDF and metadata sidecar, a fresh content request returns 404, and the unrelated PDF remains. The original `n8n_automate_anything_visually_text_copy.pdf` was re-imported from its exact source copy after the app-library data audit; it is visible again with 20 pages and 20 indexed passages. No commit or push was made.
 
 ## Remaining release gates
 

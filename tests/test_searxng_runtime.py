@@ -495,7 +495,9 @@ def test_installer_keeps_valid_installation_when_service_start_fails(tmp_path, m
 
 
 def test_shutdown_cancels_installer_subprocess_and_waits_for_cleanup(tmp_path):
+    import os
     import time
+    import venv
 
     archive_bytes = _source_archive_bytes()
 
@@ -514,21 +516,34 @@ def test_shutdown_cancels_installer_subprocess_and_waits_for_cleanup(tmp_path):
             return ArchiveResponse()
         return FakeResponse(b"<html><title>SearXNG</title></html>")
 
+    # Build a real, platform-native venv. A fake pip module sleeps when the
+    # installer reaches dependency installation, giving shutdown a real child
+    # process to terminate without trying to execute a shell script as a
+    # Windows python.exe (which raises WinError 216).
+    fake_modules = tmp_path / "fake_modules"
+    fake_pip = fake_modules / "pip"
+    fake_pip.mkdir(parents=True)
+    (fake_pip / "__init__.py").write_text("", encoding="utf-8")
+    (fake_pip / "__main__.py").write_text(
+        "import time\ntime.sleep(60)\n",
+        encoding="utf-8",
+    )
+
     def build_venv(target):
-        python = SearXNGRuntimeManager._venv_python(target)
-        python.parent.mkdir(parents=True)
-        python.write_text(
-            "#!/usr/bin/env python3\nimport sys, time\n"
-            "if sys.argv[1:3] == ['-m', 'pip']:\n    time.sleep(60)\n",
-            encoding="utf-8",
-        )
-        python.chmod(0o755)
+        venv.EnvBuilder(with_pip=False).create(target)
+
+    environment = dict(os.environ)
+    existing_pythonpath = environment.get("PYTHONPATH", "")
+    environment["PYTHONPATH"] = os.pathsep.join(
+        part for part in (str(fake_modules), existing_pythonpath) if part
+    )
 
     manager = SearXNGRuntimeManager(
         root_dir=tmp_path / "components",
         base_url="127.0.0.1:18911",
         opener=opener,
         venv_builder=build_venv,
+        environ=environment,
     )
     manager.start_install(approved=True)
     deadline = time.monotonic() + 8

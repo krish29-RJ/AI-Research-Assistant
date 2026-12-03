@@ -5,6 +5,8 @@ import 'dart:ui' show AppExitResponse;
 import 'package:material_ui/material_ui.dart';
 
 import 'screens/home_screen.dart';
+import 'screens/first_launch_setup_screen.dart';
+import 'screens/legacy_ui_screen.dart';
 import 'services/api_service.dart';
 import 'services/backend_process_service.dart';
 
@@ -34,6 +36,7 @@ class _ResearchAssistantAppState extends State<ResearchAssistantApp> {
   ApiService? _api;
   String? _startupError;
   bool _starting = false;
+  bool _showOriginalUi = false;
 
   @override
   void initState() {
@@ -91,13 +94,20 @@ class _ResearchAssistantAppState extends State<ResearchAssistantApp> {
       ),
       home: !widget.manageBackend
           ? const HomeScreen()
-          : _api != null
-              ? HomeScreen(api: _api)
-              : _BackendStartupScreen(
+          : _api == null
+              ? _BackendStartupScreen(
                   starting: _starting,
                   error: _startupError,
                   onRetry: _startBackend,
-                ),
+                )
+              : _showOriginalUi
+                  ? LegacyUiScreen(baseUrl: _api!.baseUrl)
+                  : FirstLaunchSetupScreen(
+                      api: _api!,
+                      onReady: () {
+                        if (mounted) setState(() => _showOriginalUi = true);
+                      },
+                    ),
     );
   }
 }

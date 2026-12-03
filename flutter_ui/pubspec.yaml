@@ -16,6 +16,7 @@ dependencies:
   system_info2: ^4.2.0
 
   material_ui: any
+  webview_all: 1.5.2
 dev_dependencies:
   flutter_test:
     sdk: flutter
