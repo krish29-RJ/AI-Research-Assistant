@@ -45,14 +45,33 @@ def assess_compatibility(snapshot: HardwareSnapshot) -> dict:
     if snapshot.free_disk_bytes and snapshot.free_disk_bytes < 5 * GB:
         notes.append("Less than 5 GB of disk space is free; model downloads may not fit.")
 
+    # These limits describe what the current implementation really supports.
+    # Research runs and PDF downloads remain sequential because the agent keeps
+    # mutable per-run state and provider HTTP requests are serialized.
     runtime_policy = {
         "below_minimum": {"ollama_context_tokens": 2048, "max_parallel_local_jobs": 1, "suggested_searxng_threads": 1, "max_parallel_page_fetches": 1},
         "ultra_low": {"ollama_context_tokens": 2048, "max_parallel_local_jobs": 1, "suggested_searxng_threads": 1, "max_parallel_page_fetches": 1},
-        "entry": {"ollama_context_tokens": 4096, "max_parallel_local_jobs": 1, "suggested_searxng_threads": 2, "max_parallel_page_fetches": 2},
-        "standard": {"ollama_context_tokens": 8192, "max_parallel_local_jobs": 1, "suggested_searxng_threads": 4, "max_parallel_page_fetches": 4},
-        "high_performance": {"ollama_context_tokens": 12288, "max_parallel_local_jobs": 2, "suggested_searxng_threads": 6, "max_parallel_page_fetches": 6},
+        "entry": {"ollama_context_tokens": 4096, "max_parallel_local_jobs": 1, "suggested_searxng_threads": 2, "max_parallel_page_fetches": 1},
+        "standard": {"ollama_context_tokens": 8192, "max_parallel_local_jobs": 1, "suggested_searxng_threads": 4, "max_parallel_page_fetches": 1},
+        "high_performance": {"ollama_context_tokens": 12288, "max_parallel_local_jobs": 1, "suggested_searxng_threads": 6, "max_parallel_page_fetches": 1},
         "unknown": {"ollama_context_tokens": 2048, "max_parallel_local_jobs": 1, "suggested_searxng_threads": 1, "max_parallel_page_fetches": 1},
-    }[profile]
+    }[profile].copy()
+
+    # Total RAM establishes the profile, but currently available RAM can only
+    # reduce resource use. Unknown availability is treated conservatively.
+    available_gb = snapshot.available_memory_bytes / GB
+    if available_gb < 4:
+        available_context_cap, available_thread_cap = 2048, 1
+    elif available_gb < 8:
+        available_context_cap, available_thread_cap = 4096, 2
+    else:
+        available_context_cap, available_thread_cap = 12288, 6
+    runtime_policy["ollama_context_tokens"] = min(
+        runtime_policy["ollama_context_tokens"], available_context_cap
+    )
+    runtime_policy["suggested_searxng_threads"] = min(
+        runtime_policy["suggested_searxng_threads"], available_thread_cap
+    )
 
     return {
         "status": status,
@@ -69,6 +88,13 @@ def assess_compatibility(snapshot: HardwareSnapshot) -> dict:
         "supported_architecture": supported_architecture,
         "full_local_ai_target_met": snapshot.total_memory_bytes >= 8 * GB and supported_os and supported_architecture,
         "suggested_runtime_policy": runtime_policy,
-        "runtime_policy_note": "Initial resource caps for later integration; they are reported here but are not yet applied to Ollama or SearXNG processes.",
+        "runtime_policy_note": (
+            "Ollama context and app-managed SearXNG worker limits are applied from the "
+            "hardware snapshot captured when the backend starts; restart the backend to refresh them. "
+            "Research subtasks and PDF extraction remain sequential within each run; the API "
+            "serializes runs within its backend process. Separate CLI processes are not globally "
+            "serialized. Low available memory reduces context and worker limits. An independently "
+            "running SearXNG service is not reconfigured."
+        ),
         "notes": notes,
     }

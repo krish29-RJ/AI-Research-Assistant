@@ -18,7 +18,7 @@ def paper(source="arxiv", doi="10.1234/example", pdf_url="https://example.org/pa
 def client(tmp_path, monkeypatch):
     client = ResearchClient(download_dir=tmp_path / "downloads", retries=0)
     monkeypatch.setattr(client.http, "_pace", Mock())
-    monkeypatch.setattr("research_tools.http.validate_public_url", Mock())
+    monkeypatch.setattr("research_tools.http.validate_public_url", Mock(return_value=("93.184.216.34",)))
     return client
 
 
@@ -108,3 +108,17 @@ def test_default_general_web_provider_is_local_searxng():
         assert isinstance(provider, SearXNGProvider)
         assert provider.base_url == "http://127.0.0.1:18888"
         assert provider.is_configured() is True
+
+
+def test_download_rejects_blank_explicit_url(client):
+    result = client.download_pdf(paper(), url="   ")
+    assert result.status == "error"
+    assert result.errors[0].code == "no_pdf_url"
+
+
+def test_download_rejects_large_non_pdf_response_early(client):
+    client.http.session.get = Mock(return_value=response(body=b"<html>" + b"x" * 4096))
+    result = client.download_pdf(paper())
+    assert result.status == "error"
+    assert result.errors[0].code == "invalid_pdf"
+    assert list(client.download_dir.iterdir()) == []

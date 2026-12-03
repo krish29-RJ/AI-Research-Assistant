@@ -39,7 +39,7 @@ statuses rather than treating completion of the script as proof of success.
 
 ## Shivansh's integration steps
 
-1. Install this project in the backend environment with `pip install -e /path/to/AI-Research-Assistant`.
+1. From the repository root, use Python 3.13 and install the checked-in, hash-verified development lock: `python -m pip install --require-hashes -r requirements-dev.lock`, then install the project with `python -m pip install --no-deps --no-build-isolation -e .`. See the README for virtual-environment setup.
 2. Create one reusable `ResearchClient` per worker/process; close it on shutdown.
 3. Call `search()` for the agent's research queries and inspect partial/error states.
 4. Select relevant papers; call `fetch_and_extract()` only for accessible PDF links.

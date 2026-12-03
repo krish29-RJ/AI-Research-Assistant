@@ -14,6 +14,34 @@ class ApiService {
 
   void close() => _client.close();
 
+  Future<Map<String, dynamic>> getSettings() async {
+    final response = await _client.get(
+      Uri.parse('$baseUrl/api/settings'),
+    );
+    final data = jsonDecode(response.body);
+    if (response.statusCode != 200) {
+      final message = data is Map ? data['detail'] : null;
+      throw Exception(message ?? 'Could not load application settings.');
+    }
+    return (data as Map).cast<String, dynamic>();
+  }
+
+  Future<Map<String, dynamic>> updateSettings({
+    required Map<String, dynamic> settings,
+  }) async {
+    final response = await _client.put(
+      Uri.parse('$baseUrl/api/settings'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(settings),
+    );
+    final data = jsonDecode(response.body);
+    if (response.statusCode != 200) {
+      final message = data is Map ? data['detail'] : null;
+      throw Exception(message ?? 'Could not save application settings.');
+    }
+    return (data as Map).cast<String, dynamic>();
+  }
+
   Future<Map<String, dynamic>> getDeviceAssessment() async {
     final response = await _client.get(
       Uri.parse('$baseUrl/api/device-assessment'),
@@ -174,6 +202,21 @@ class ApiService {
     return (data as Map).cast<String, dynamic>();
   }
 
+  Future<Map<String, dynamic>> setSearxngEnabled(
+      {required bool enabled}) async {
+    final response = await _client.post(
+      Uri.parse('$baseUrl/api/runtime/searxng/settings'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'enabled': enabled}),
+    );
+    final data = jsonDecode(response.body);
+    if (response.statusCode != 200) {
+      final message = data is Map ? data['detail'] : null;
+      throw Exception(message ?? 'Could not update the SearXNG setting.');
+    }
+    return (data as Map).cast<String, dynamic>();
+  }
+
   Future<Map<String, dynamic>> startLocalSearxng() async {
     final response = await _client.post(
       Uri.parse('$baseUrl/api/runtime/searxng/start'),
@@ -194,40 +237,6 @@ class ApiService {
     if (response.statusCode != 200) {
       final message = data is Map ? data['detail'] : null;
       throw Exception(message ?? 'Could not stop app-managed SearXNG.');
-    }
-    return (data as Map).cast<String, dynamic>();
-  }
-
-  String _extractErrorDetail(String body, String fallback) {
-    try {
-      final decoded = jsonDecode(body);
-      if (decoded is Map && decoded['detail'] != null) {
-        return decoded['detail'].toString();
-      }
-    } catch (_) {}
-    return fallback;
-  }
-
-  Future<Map<String, dynamic>> getHealth() async {
-    final res = await _client.get(Uri.parse('$baseUrl/api/health'));
-    if (res.statusCode != 200) {
-      throw Exception('Backend health check failed: ${res.statusCode}');
-    }
-    return (jsonDecode(res.body) as Map).cast<String, dynamic>();
-  }
-
-  Future<Map<String, dynamic>> setSearxngEnabled({
-    required bool enabled,
-  }) async {
-    final response = await _client.post(
-      Uri.parse('$baseUrl/api/runtime/searxng/settings'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'enabled': enabled}),
-    );
-    final data = jsonDecode(response.body);
-    if (response.statusCode != 200) {
-      final message = data is Map ? data['detail'] : null;
-      throw Exception(message ?? 'Could not update local SearXNG settings.');
     }
     return (data as Map).cast<String, dynamic>();
   }
@@ -262,12 +271,7 @@ class ApiService {
       final List data = jsonDecode(res.body);
       return data.map((item) => SubTask.fromJson(item)).toList();
     } else {
-      throw Exception(
-        _extractErrorDetail(
-          res.body,
-          'Failed to generate plan (${res.statusCode}).',
-        ),
-      );
+      throw Exception('Failed to generate plan: ${res.body}');
     }
   }
 
@@ -278,6 +282,7 @@ class ApiService {
     int maxSubtasks = 3,
     bool autoExtractTopPdf = true,
     String? model,
+    bool hybridExternalSearchApproved = false,
   }) async {
     final res = await _client.post(
       Uri.parse('$baseUrl/api/research/run'),
@@ -289,18 +294,14 @@ class ApiService {
         'max_subtasks': maxSubtasks,
         'auto_extract_top_pdf': autoExtractTopPdf,
         if (model != null && model.isNotEmpty) 'model': model,
+        'hybrid_external_search_approved': hybridExternalSearchApproved,
       }),
     );
 
     if (res.statusCode == 200) {
       return ResearchReport.fromJson(jsonDecode(res.body));
     } else {
-      throw Exception(
-        _extractErrorDetail(
-          res.body,
-          'Failed to run research (${res.statusCode}).',
-        ),
-      );
+      throw Exception('Failed to run research: ${res.body}');
     }
   }
 
@@ -336,6 +337,32 @@ class ApiService {
     if (response.statusCode != 200) {
       throw Exception('Failed to delete saved report: ${response.body}');
     }
+  }
+
+  Future<Map<String, dynamic>> getPdfLibrary({String query = ''}) async {
+    final parameters = <String, String>{'limit': '500'};
+    if (query.trim().isNotEmpty) parameters['query'] = query.trim();
+    final uri = Uri.parse('$baseUrl/api/library/pdfs')
+        .replace(queryParameters: parameters);
+    final response = await _client.get(uri);
+    final data = jsonDecode(response.body);
+    if (response.statusCode != 200) {
+      final message = data is Map ? data['detail'] : null;
+      throw Exception(message ?? 'Could not load the local PDF Library.');
+    }
+    return (data as Map).cast<String, dynamic>();
+  }
+
+  Future<Map<String, dynamic>> deleteUploadedPdf(String fileId) async {
+    final response = await _client.delete(
+      Uri.parse('$baseUrl/api/library/pdfs/${Uri.encodeComponent(fileId)}'),
+    );
+    final data = jsonDecode(response.body);
+    if (response.statusCode != 200) {
+      final message = data is Map ? data['detail'] : null;
+      throw Exception(message ?? 'Could not delete the selected PDF.');
+    }
+    return (data as Map).cast<String, dynamic>();
   }
 
   Future<Map<String, dynamic>> uploadPdf(PlatformFile file) async {

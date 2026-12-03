@@ -34,18 +34,56 @@ _BOILERPLATE_PATTERNS = (
 
 
 def clean_evidence_excerpt(text: str) -> str:
-    """Remove obvious publisher boilerplate while preserving research sentences."""
+    """Remove publisher boilerplate without losing sentence boundaries in PDF text."""
     if not isinstance(text, str):
         return ""
+
+    # PDF extractors often insert newlines at visual line wraps. Join those
+    # wraps before filtering: otherwise a short final line can be discarded,
+    # taking the sentence's period (and its polarity boundary) with it.
+    normalized = re.sub(r"(?<=\w)-\s*\n\s*(?=\w)", "", text)
+    normalized = " ".join(normalized.split())
+
+    # IEEE-style front matter often places a comma-separated keyword list at
+    # the start of a PDF page/chunk ("Keywords— ... I. INTRODUCTION"). It is
+    # metadata, not a factual passage. Remove the label/list and section heading
+    # while retaining the actual introduction paragraph. If the chunk contains
+    # only keyword metadata, fail closed rather than treating the list as prose.
+    if re.match(r"^\s*(?:keywords?|index\s+terms?)\s*[-–—:]", normalized, re.IGNORECASE):
+        introduction = re.search(
+            r"(?<![A-Za-z])(?:(?:\d+(?:\.\d+)*|[ivxlcdm]{1,6})\s*[.)]\s*)?introduction\b[.:]?\s*",
+            normalized,
+            re.IGNORECASE,
+        )
+        if introduction is None:
+            return ""
+        normalized = normalized[introduction.end():].lstrip()
+
     kept = []
-    for line in re.split(r"(?<=[.!?])\s+|\n+", text):
-        candidate = " ".join(line.split()).strip(" \t-|•")
+    for index, sentence in enumerate(re.split(r"(?<=[.!?])\s+", normalized)):
+        candidate = sentence.strip(" \t-|•")
         if not candidate:
+            continue
+        # A chunk can begin in the middle of a sentence (for example,
+        # "supplies a steady-state output..."). Drop a narrowly recognized
+        # verb-led continuation, not every lowercase opening: product names
+        # such as "n8n" and other intentionally lowercase names are valid.
+        opening_word = re.match(r"([a-z]+)\b", candidate)
+        continuation_verbs = {
+            "supplies", "provides", "supports", "demonstrates", "shows",
+            "indicates", "suggests", "reports", "uses", "includes",
+            "contains", "requires", "allows", "enables", "offers",
+            "produces", "results", "leads", "causes", "increases",
+            "decreases", "improves", "reduces", "represents", "consists",
+            "forms", "combines", "depends", "achieves", "compares",
+        }
+        if index == 0 and opening_word and opening_word.group(1) in continuation_verbs:
             continue
         lowered = candidate.casefold()
         if any(re.search(pattern, lowered) for pattern in _BOILERPLATE_PATTERNS):
             continue
-        # Drop very short running headers/footers and page-number fragments.
+        # Filter short headings/footers only after visual line wraps have
+        # been reassembled into complete sentences.
         words = re.findall(r"[A-Za-z]{2,}", candidate)
         if len(words) < 5:
             continue
@@ -262,15 +300,21 @@ def _extract_front_matter_title_and_abstract(page_texts: list[str]) -> tuple[str
     abstract_match = re.search(r"(?im)^\s*abstract\b\s*[:.]?\s*", front_matter)
 
     title_region = front_matter[:abstract_match.start()] if abstract_match else front_matter
-    title_lines = [
-        " ".join(line.split())
-        for line in title_region.splitlines()
-        if line.strip()
-        and not re.match(r"^\s*(?:arxiv:|doi:|https?://)", line, re.I)
-    ]
-    # PDF text extraction commonly wraps a long title over two lines. Limit the
-    # title region so author names and affiliations do not become search terms.
-    title = " ".join(title_lines[:2])
+    title_lines = []
+    for line in title_region.splitlines():
+        if not line.strip() or re.match(r"^\s*(?:arxiv:|doi:|https?://)", line, re.I):
+            continue
+        normalized_line = " ".join(line.split())
+        # A sentence immediately after a short section heading is body text,
+        # not a continuation of the title. Keep genuine wrapped title lines.
+        if title_lines and re.search(r"[.!?][\"')\]]?$", normalized_line):
+            break
+        title_lines.append(normalized_line)
+        if len(title_lines) == 2:
+            break
+    # Limit the title region so author names and affiliations do not become
+    # search terms.
+    title = " ".join(title_lines)
 
     abstract = ""
     if abstract_match:
@@ -307,7 +351,7 @@ def extract_document_topic(pdf_path: str | Path, fallback_query: str = "") -> st
     # above the actual research subject.
     front_title, front_abstract = _extract_front_matter_title_and_abstract(page_texts)
     front_topic = normalize_search_query(f"{front_title} {front_abstract}")
-    if len(query_terms(front_topic)) >= 3:
+    if len(query_terms(front_topic)) >= 2 and (front_title or front_abstract):
         return front_topic
 
     # Fall back to document-wide term frequency for PDFs without usable

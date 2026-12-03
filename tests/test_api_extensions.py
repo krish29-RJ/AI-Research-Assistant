@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import threading
+import os
 import time
 
 from fastapi.testclient import TestClient
@@ -11,10 +12,21 @@ from core.schemas import ResearchMode, ResearchReport
 client = TestClient(app)
 
 
-def test_serve_ui_root():
+def test_root_identifies_the_native_desktop_application():
     response = client.get("/")
     assert response.status_code == 200
     assert "AI Research Assistant" in response.text
+    assert "standalone" in response.text
+    assert "This API page is not the desktop app." in response.text
+    assert "href='/dev'" in response.text
+    assert "text/html" in response.headers["content-type"]
+
+
+def test_legacy_browser_ui_is_available_only_on_the_explicit_dev_route():
+    response = client.get("/dev")
+    assert response.status_code == 200
+    assert "AI Research Assistant" in response.text
+    assert 'id="pdfLibraryList"' in response.text
     assert "text/html" in response.headers["content-type"]
 
 
@@ -114,9 +126,12 @@ def test_upload_pdf_returns_backend_contract_and_uses_safe_storage_name(monkeypa
     assert data["details"]["page_count"] >= 1
     assert data["details"]["chunks_indexed"] >= 1
     saved = Path(data["file_path"]).resolve()
-    assert saved.parent == Path("data/uploads").resolve()
+    expected_upload_dir = Path(os.getenv("AI_RESEARCH_ASSISTANT_DATA_DIR", "data")) / "uploads"
+    assert saved.parent == expected_upload_dir.resolve()
     assert saved.exists()
     saved.unlink(missing_ok=True)
+    from api import server
+    (server.UPLOAD_METADATA_DIR / f"{saved.stem}.json").unlink(missing_ok=True)
 
 
 def test_upload_pdf_rejects_non_pdf_content():
@@ -305,4 +320,6 @@ def test_pdf_upload_indexing_is_serialized_with_research_run(tmp_path, monkeypat
     assert run_response.status_code == 200
     assert upload_response.status_code == 200
     assert state["maximum_active"] == 1
-    Path(upload_response.json()["file_path"]).unlink(missing_ok=True)
+    uploaded_path = Path(upload_response.json()["file_path"])
+    uploaded_path.unlink(missing_ok=True)
+    (server.UPLOAD_METADATA_DIR / f"{uploaded_path.stem}.json").unlink(missing_ok=True)

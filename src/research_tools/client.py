@@ -47,6 +47,7 @@ class ResearchClient:
             "crossref": CrossrefProvider(self.http),
             "web": SearXNGProvider(self.http, base_url=searxng_base_url),
         }
+        self.web_search_enabled = True
         self.download_dir = Path(download_dir).expanduser() if download_dir is not None else get_data_path("pdfs")
 
     def __enter__(self):
@@ -114,7 +115,11 @@ class ResearchClient:
                         if len(header) < 1024:
                             header = (header + block)[:1024]
                         if size >= 1024 and b"%PDF-" not in header:
-                            raise ToolFailure("invalid_pdf", "URL returned non-PDF content (possibly a login or paywall)", source)
+                            raise ToolFailure(
+                                "invalid_pdf",
+                                "URL returned non-PDF content (possibly a login or paywall)",
+                                source,
+                            )
                         file.write(block)
                 if b"%PDF-" not in header:
                     raise ToolFailure("invalid_pdf", "URL returned non-PDF content (possibly a login or paywall)", source)

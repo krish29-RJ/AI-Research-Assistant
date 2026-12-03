@@ -46,6 +46,10 @@ class SearXNGError(RuntimeError):
     """Raised when the local SearXNG component cannot be managed safely."""
 
 
+class _InstallCancelled(SearXNGError):
+    """Raised internally when an installation is cancelled cooperatively."""
+
+
 def _platform_name(system: str | None = None) -> str:
     value = (system or platform.system()).lower()
     return {"darwin": "macos", "windows": "windows", "linux": "linux"}.get(value, value)
@@ -92,12 +96,13 @@ class SearXNGRuntimeManager:
         base_url: str | None = None,
         opener: Callable[..., Any] | None = None,
         process_factory: Callable[..., subprocess.Popen] = subprocess.Popen,
-        command_runner: Callable[..., Any] = subprocess.run,
+        command_runner: Callable[..., Any] | None = None,
         venv_builder: Callable[[Path], None] | None = None,
         bootstrap_python: str | Path | None = None,
         startup_timeout: float = 25.0,
         poll_interval: float = 0.25,
         sleeper: Callable[[float], None] = time.sleep,
+        worker_threads: int = 2,
     ) -> None:
         self.environ = dict(os.environ if environ is None else environ)
         self.system = _platform_name(system)
@@ -123,7 +128,8 @@ class SearXNGRuntimeManager:
         # when the host Python installation does not ship one (common on macOS).
         self._tls_context = ssl.create_default_context(cafile=self._certificate_bundle)
         self._process_factory = process_factory
-        self._command_runner = command_runner
+        self._uses_default_command_runner = command_runner is None
+        self._command_runner = command_runner or subprocess.run
         configured_bootstrap_python = bootstrap_python or self.environ.get("AI_RESEARCH_ASSISTANT_PYTHON") or self.environ.get("SEARXNG_BOOTSTRAP_PYTHON")
         self._bootstrap_python = Path(configured_bootstrap_python).expanduser() if configured_bootstrap_python else None
         if self._bootstrap_python is not None and not self._bootstrap_python.is_absolute():
@@ -132,10 +138,16 @@ class SearXNGRuntimeManager:
         self.startup_timeout = startup_timeout
         self.poll_interval = poll_interval
         self._sleep = sleeper
+        if isinstance(worker_threads, bool) or not isinstance(worker_threads, int) or not 1 <= worker_threads <= 6:
+            raise ValueError("worker_threads must be an integer between 1 and 6")
+        self.worker_threads = worker_threads
         self._process: subprocess.Popen | None = None
         self._log_file = None
         self._lock = threading.RLock()
         self._installer_thread: threading.Thread | None = None
+        self._installer_cancel = threading.Event()
+        self._installer_process: subprocess.Popen | None = None
+        self._installer_process_lock = threading.Lock()
         self._install_job: dict[str, Any] | None = None
 
     def _resolve_certificate_bundle(self) -> str:
@@ -297,6 +309,17 @@ class SearXNGRuntimeManager:
             "version": SEARXNG_VERSION if self.installed else None,
         }
 
+    def configure_worker_threads(self, worker_threads: int) -> None:
+        """Set the thread count for the next app-managed SearXNG launch."""
+        if isinstance(worker_threads, bool) or not isinstance(worker_threads, int) or not 1 <= worker_threads <= 6:
+            raise ValueError("worker_threads must be an integer between 1 and 6")
+        with self._lock:
+            if self._process is not None and self._process.poll() is None:
+                raise SearXNGError(
+                    "Stop the app-managed SearXNG process before changing its worker count."
+                )
+            self.worker_threads = worker_threads
+
     def start(self) -> dict[str, Any]:
         """Reuse an existing local SearXNG service or launch our own process."""
         state = self.status()
@@ -341,7 +364,7 @@ class SearXNGRuntimeManager:
             listen_address = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
             command = [
                 str(self.python_executable), "-m", "waitress",
-                f"--listen={listen_address}", "--threads=2", "searx.webapp:app",
+                f"--listen={listen_address}", f"--threads={self.worker_threads}", "searx.webapp:app",
             ]
             kwargs: dict[str, Any] = {
                 "cwd": str(self.source_dir), "env": child_env,
@@ -402,8 +425,91 @@ class SearXNGRuntimeManager:
             self._terminate_managed_process()
         return {**self.status(), "action": "stopped_managed_process"}
 
+    def _check_install_cancelled(self) -> None:
+        if self._installer_cancel.is_set():
+            raise _InstallCancelled("SearXNG installation was cancelled.")
+
+    def _terminate_installer_process(self) -> None:
+        """Terminate only the subprocess currently owned by the installer."""
+        with self._installer_process_lock:
+            with self._lock:
+                process = self._installer_process
+            if process is None or process.poll() is not None:
+                return
+            try:
+                process.terminate()
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=3)
+            except OSError:
+                pass
+
+    def _run_install_command(self, command: list[str], **kwargs: Any):
+        """Run installer commands with shutdown-aware subprocess handling."""
+        self._check_install_cancelled()
+        if not self._uses_default_command_runner:
+            return self._command_runner(command, **kwargs)
+
+        timeout = kwargs.pop("timeout", None)
+        check = bool(kwargs.pop("check", False))
+        capture_output = bool(kwargs.pop("capture_output", False))
+        text_mode = bool(kwargs.pop("text", False))
+        if text_mode:
+            kwargs["text"] = True
+        if capture_output:
+            kwargs.setdefault("stdout", subprocess.PIPE)
+            kwargs.setdefault("stderr", subprocess.PIPE)
+        kwargs.setdefault("stdin", subprocess.DEVNULL)
+        process = subprocess.Popen(command, **kwargs)
+        with self._installer_process_lock:
+            with self._lock:
+                self._installer_process = process
+        started = time.monotonic()
+        stdout = stderr = None
+        try:
+            while True:
+                if self._installer_cancel.is_set():
+                    self._terminate_installer_process()
+                    self._check_install_cancelled()
+                if timeout is not None and time.monotonic() - started >= timeout:
+                    self._terminate_installer_process()
+                    raise subprocess.TimeoutExpired(command, timeout)
+                try:
+                    stdout, stderr = process.communicate(timeout=0.1)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+            self._check_install_cancelled()
+            completed = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+            if check and completed.returncode:
+                raise subprocess.CalledProcessError(completed.returncode, command, output=stdout, stderr=stderr)
+            return completed
+        finally:
+            with self._installer_process_lock:
+                with self._lock:
+                    if self._installer_process is process:
+                        self._installer_process = None
+
+    @staticmethod
+    def _remove_created_path(path: Path) -> None:
+        """Remove one path known to have been created by this install attempt."""
+        try:
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            elif path.exists() or path.is_symlink():
+                path.unlink()
+        except OSError:
+            pass
+
     def shutdown(self) -> None:
-        """Release only app-owned SearXNG processes during backend shutdown."""
+        """Cancel installation, wait for rollback, then stop the owned service."""
+        with self._lock:
+            self._installer_cancel.set()
+            installer = self._installer_thread
+        self._terminate_installer_process()
+        if installer is not None and installer is not threading.current_thread():
+            installer.join()
         self.stop()
 
     def start_install(self, *, approved: bool) -> dict[str, Any]:
@@ -421,15 +527,17 @@ class SearXNGRuntimeManager:
         with self._lock:
             if self._installer_thread is not None and self._installer_thread.is_alive():
                 raise SearXNGError("SearXNG installation is already in progress.")
+            self._installer_cancel.clear()
             self._install_job = {
                 "state": "preparing", "stage": "Preparing local installation",
                 "progress_percent": 0, "downloaded_bytes": 0,
-                "total_bytes": None, "error": None,
+                "total_bytes": None, "error": None, "service_error": None,
+                "installed": False, "service_started": None,
                 "source_revision": SEARXNG_COMMIT,
             }
             self._installer_thread = threading.Thread(
                 target=self._install_worker,
-                name="searxng-local-installer", daemon=True,
+                name="searxng-local-installer", daemon=False,
             )
             self._installer_thread.start()
             return {"action": "started", "installation": dict(self._install_job)}
@@ -560,6 +668,7 @@ class SearXNGRuntimeManager:
                 raise SearXNGError("The upstream source archive is larger than the allowed 60 MB limit.")
             self._set_install(state="downloading", stage="Downloading pinned SearXNG source", total_bytes=total, progress_percent=5)
             while True:
+                self._check_install_cancelled()
                 block = response.read(64 * 1024)
                 if not block:
                     break
@@ -574,33 +683,38 @@ class SearXNGRuntimeManager:
 
     def _install_worker(self) -> None:
         temp_root: Path | None = None
+        promoted_paths: list[Path] = []
+        created_config_dir = False
+        installation_committed = False
         try:
             self.root_dir.mkdir(parents=True, exist_ok=True)
+            self._check_install_cancelled()
             if self.source_dir.exists() or self.python_executable.exists():
-                raise SearXNGError("A partial SearXNG installation already exists. Inspect its files before trying again; existing component files will not be overwritten.")
+                raise SearXNGError("A partial SearXNG installation already exists. Inspect it before trying again; existing component files will not be overwritten.")
             if (self.config_dir / "settings.yml").exists():
                 raise SearXNGError("A SearXNG settings.yml already exists at the selected configuration path. It was left untouched; choose a fresh app-managed configuration folder or inspect it manually.")
 
             if getattr(sys, "frozen", False):
                 if self._bootstrap_python is None or not self._bootstrap_python.is_file():
-                    raise SearXNGError(
-                        "The packaged application is missing its bundled Python 3.10–3.13 bootstrap runtime. Reinstall a complete application package; the app will not depend on a separately installed system Python."
-                    )
+                    raise SearXNGError("The packaged application is missing its bundled Python 3.10–3.13 bootstrap runtime. Reinstall a complete application package; the app will not depend on a separately installed system Python.")
                 base_python = self._bootstrap_python
             else:
                 base_python = self._bootstrap_python or Path(sys.executable)
             try:
-                version_result = self._command_runner(
+                version_result = self._run_install_command(
                     [str(base_python), "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
                     capture_output=True, text=True, timeout=5, check=True,
                 )
                 version_parts = (version_result.stdout or "").strip().split(".")
                 major_minor = tuple(int(part) for part in version_parts[:2])
+            except _InstallCancelled:
+                raise
             except Exception as exc:
                 raise SearXNGError(f"Could not identify the local Python runtime: {exc}") from exc
             if not ((3, 10) <= major_minor <= (3, 13)):
                 raise SearXNGError("SearXNG's current packaged dependency set is being targeted with Python 3.10–3.13. Install Python 3.13 or use a compatible bundled runtime.")
 
+            self._check_install_cancelled()
             temp_root = Path(tempfile.mkdtemp(prefix="searxng-install-", dir=self.root_dir))
             archive_path = temp_root / "searxng.tar.gz"
             extraction_dir = temp_root / "source"
@@ -608,6 +722,7 @@ class SearXNGRuntimeManager:
             self._download_source(archive_path)
 
             self._set_install(state="extracting", stage="Checking and extracting source archive", progress_percent=23)
+            self._check_install_cancelled()
             with tarfile.open(archive_path, "r:gz") as archive:
                 self._safe_extract(archive, extraction_dir)
             extracted = [path for path in extraction_dir.iterdir() if path.is_dir()]
@@ -616,11 +731,12 @@ class SearXNGRuntimeManager:
             staged_source = extracted[0]
 
             self._set_install(state="creating_environment", stage="Creating a private SearXNG Python environment", progress_percent=30)
+            self._check_install_cancelled()
             staged_venv = temp_root / "venv"
             if self._venv_builder is not None:
                 self._venv_builder(staged_venv)
             else:
-                venv_result = self._command_runner(
+                venv_result = self._run_install_command(
                     [str(base_python), "-m", "venv", str(staged_venv)],
                     cwd=str(staged_source), env={**self._trusted_network_environment(), "PIP_NO_INPUT": "1"},
                     capture_output=True, text=True, timeout=180, check=False,
@@ -632,6 +748,7 @@ class SearXNGRuntimeManager:
             if not python_path.is_file():
                 raise SearXNGError("The local SearXNG Python environment was not created successfully.")
 
+            self._check_install_cancelled()
             requirements = staged_source / "requirements.txt"
             filtered = []
             for line in requirements.read_text(encoding="utf-8").splitlines():
@@ -644,7 +761,7 @@ class SearXNGRuntimeManager:
             self._set_install(state="installing_dependencies", stage="Installing pinned SearXNG dependencies locally", progress_percent=38)
             install_log = (get_log_dir() / "searxng-install.log").open("ab")
             try:
-                completed = self._command_runner(
+                completed = self._run_install_command(
                     [str(python_path), "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--retries", "2", "--timeout", "30", "-r", str(requirements_path)],
                     cwd=str(staged_source), env={**self._trusted_network_environment(), "PIP_NO_INPUT": "1"},
                     stdout=install_log, stderr=subprocess.STDOUT,
@@ -656,6 +773,7 @@ class SearXNGRuntimeManager:
                 raise SearXNGError("Installing SearXNG dependencies failed. See logs/searxng-install.log; the application did not change system packages or require administrator permission.")
 
             self._set_install(state="configuring", stage="Checking the local runtime and creating private settings", progress_percent=88)
+            self._check_install_cancelled()
             staged_config = temp_root / "config"
             staged_config.mkdir()
             self.write_settings(staged_config / "settings.yml", port=urlparse(self.base_url).port or DEFAULT_PORT)
@@ -665,7 +783,7 @@ class SearXNGRuntimeManager:
                 "SEARXNG_SETTINGS_PATH": str(staged_config),
                 "SEARXNG_DISABLE_ETC_SETTINGS": "true",
             }
-            check = self._command_runner(
+            check = self._run_install_command(
                 [str(python_path), "-c", "import searx.webapp, waitress; print('SearXNG and Waitress imports OK')"],
                 cwd=str(staged_source), env=import_environment,
                 capture_output=True, text=True, timeout=30, check=False,
@@ -673,24 +791,50 @@ class SearXNGRuntimeManager:
             if check.returncode != 0:
                 raise SearXNGError("SearXNG's local Python runtime did not pass its import check. Review the local installation log.")
 
-            # Promote only fully checked component folders/settings. Existing
-            # paths are never overwritten.
-            self.config_dir.mkdir(parents=True, exist_ok=True)
-            if (
-                self.source_dir.exists()
-                or (self.root_dir / "venv").exists()
-                or (self.config_dir / "settings.yml").exists()
-            ):
-                raise SearXNGError("The SearXNG install destination changed while setup was running; no existing component was overwritten.")
-            staged_source.rename(self.source_dir)
-            staged_venv.rename(self.root_dir / "venv")
-            (staged_config / "settings.yml").rename(self.config_dir / "settings.yml")
-            self.python_executable = self._venv_python(self.root_dir / "venv")
-            self._set_install(state="completed", stage="SearXNG installed locally", progress_percent=100, error=None)
-            self.start()
+            # Promote only into empty destinations, recording every path this
+            # invocation creates so a failed later rename can be rolled back.
+            self._check_install_cancelled()
+            with self._lock:
+                self._check_install_cancelled()
+                if self.source_dir.exists() or (self.root_dir / "venv").exists() or (self.config_dir / "settings.yml").exists():
+                    raise SearXNGError("The SearXNG install destination changed while setup was running; no existing component was overwritten.")
+                if not self.config_dir.exists():
+                    self.config_dir.mkdir(parents=True, exist_ok=False)
+                    created_config_dir = True
+                staged_source.rename(self.source_dir)
+                promoted_paths.append(self.source_dir)
+                self._check_install_cancelled()
+                staged_venv.rename(self.root_dir / "venv")
+                promoted_paths.append(self.root_dir / "venv")
+                self._check_install_cancelled()
+                (staged_config / "settings.yml").rename(self.config_dir / "settings.yml")
+                promoted_paths.append(self.config_dir / "settings.yml")
+                self.python_executable = self._venv_python(self.root_dir / "venv")
+                installation_committed = True
+
+            self._set_install(state="installed", stage="SearXNG installed locally; starting its service", progress_percent=100, error=None, installed=True)
+            if self._installer_cancel.is_set():
+                self._set_install(state="installed_not_started", stage="SearXNG installed; service start skipped during shutdown", installed=True, service_started=False)
+                return
+            try:
+                start_result = self.start()
+            except Exception as exc:
+                self._set_install(state="service_start_failed", stage="SearXNG installed, but its service did not start", progress_percent=100, installed=True, service_started=False, service_error=str(exc), error=None)
+            else:
+                self._set_install(state="completed", stage="SearXNG installed and service ready", progress_percent=100, installed=True, service_started=True, service_action=start_result.get("action"), error=None, service_error=None)
+        except _InstallCancelled as exc:
+            self._set_install(state="cancelled", stage="Installation cancelled and temporary files cleaned up", error=str(exc))
         except Exception as exc:
-            self._set_install(state="failed", stage="Installation stopped", error=str(exc))
+            self._set_install(state="failed", stage="Installation stopped", error=str(exc), installed=installation_committed)
         finally:
+            if not installation_committed:
+                for path in reversed(promoted_paths):
+                    self._remove_created_path(path)
+                if created_config_dir:
+                    try:
+                        self.config_dir.rmdir()
+                    except OSError:
+                        pass
             if temp_root is not None:
                 shutil.rmtree(temp_root, ignore_errors=True)
 

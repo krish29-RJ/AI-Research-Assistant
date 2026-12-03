@@ -9,7 +9,7 @@ import logging
 from typing import List, Dict, Any
 from .schemas import SubTask, ResearchMode, AgentStepStatus
 from .ollama_client import OllamaClient
-from .relevance import normalize_search_query, extract_document_topic
+from .relevance import normalize_search_query, extract_document_topic, query_terms
 
 logger = logging.getLogger(__name__)
 
@@ -128,7 +128,7 @@ class ResearchPlanner:
             ),
             SubTask(
                 task_id="offline_task_2",
-                goal=f"Perform semantic page retrieval for query '{topic}'",
+                goal=f"Retrieve relevant PDF passages for query '{topic}' using local semantic embeddings when available, with keyword fallback",
                 tool_name="offline_pdf_search",
                 query=topic
             )
@@ -142,6 +142,11 @@ class ResearchPlanner:
             if pdf_path else normalize_search_query(topic)
         )
         document_topic = document_topic or normalize_search_query(topic) or topic.strip()
+        # A specific research question should guide both local and external
+        # retrieval. Generic instructions (for example, "compare this paper")
+        # contain no topic terms and continue to use the document-derived topic.
+        user_topic = normalize_search_query(topic) if len(query_terms(topic)) >= 2 else ""
+        hybrid_topic = user_topic or document_topic
         return [
             SubTask(
                 task_id="hybrid_index_local",
@@ -151,17 +156,17 @@ class ResearchPlanner:
             ),
             SubTask(
                 task_id="hybrid_search_local",
-                goal=f"Retrieve passages about '{document_topic}' from the uploaded document",
+                goal=f"Retrieve passages about '{hybrid_topic}' from the uploaded document",
                 tool_name="offline_pdf_search",
-                query=document_topic,
+                query=hybrid_topic,
             ),
             SubTask(
                 task_id="hybrid_search_online",
-                goal=f"Find academic literature relevant to the uploaded document's topic: {document_topic}",
+                goal=f"Find academic literature relevant to the uploaded document and research question: {hybrid_topic}",
                 # Search both scholarly providers for Hybrid mode, then filter
                 # the combined results against the same document-derived topic.
                 tool_name="search_academic",
-                query=document_topic,
+                query=hybrid_topic,
             ),
         ]
 

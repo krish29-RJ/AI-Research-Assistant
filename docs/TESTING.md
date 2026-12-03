@@ -1,5 +1,7 @@
 # Verification record
 
+> **Current-status note (December 3, 2026):** This document is a chronological verification log; statements in the dated sections below describe the state at the time they were recorded and are not necessarily current. The macOS scaffold bundle identifier has since been replaced with `io.github.krish29rj.aiResearchAssistant`. The December 3 GitHub Actions desktop-build run completed successfully for macOS ARM64, macOS Intel, Windows x64 and Linux x64. Those CI results establish successful builds and packaging on the runners, not clean-machine manual installation/runtime validation. The macOS test package remains ad-hoc signed and not notarized.
+
 Verified on November 26, 2026, using Python 3.13.5 on macOS.
 
 ## Automated tests

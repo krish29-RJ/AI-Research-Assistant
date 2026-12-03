@@ -91,6 +91,39 @@ def test_hybrid_plan_uses_document_topic_and_both_academic_providers(tmp_path):
     assert len(plan) == 3
 
 
+def test_hybrid_plan_uses_specific_user_research_topic(tmp_path):
+    pdf_path = tmp_path / "solar.pdf"
+    pdf = canvas.Canvas(str(pdf_path), invariant=1)
+    pdf.drawString(72, 740, "Solar energy")
+    pdf.drawString(72, 710, "Solar panels convert sunlight into electricity.")
+    pdf.showPage()
+    pdf.save()
+
+    class FakeLLM:
+        def generate(self, **kwargs):
+            return json.dumps({"subtasks": []})
+
+    plan = ResearchPlanner(FakeLLM()).create_plan(
+        "solar energy",
+        mode=ResearchMode.HYBRID,
+        local_pdf_path=str(pdf_path),
+    )
+    by_tool = {task.tool_name: task for task in plan}
+    assert by_tool["offline_pdf_search"].query == "solar energy"
+    assert by_tool["search_academic"].query == "solar energy"
+
+
+def test_document_topic_uses_short_heading_without_absorbing_body_sentence(tmp_path):
+    pdf_path = tmp_path / "solar.pdf"
+    pdf = canvas.Canvas(str(pdf_path), invariant=1)
+    pdf.drawString(72, 740, "Solar energy")
+    pdf.drawString(72, 710, "Solar panels convert sunlight into electricity.")
+    pdf.showPage()
+    pdf.save()
+
+    assert extract_document_topic(pdf_path) == "solar energy"
+
+
 def test_document_topic_comes_from_pdf_not_comparison_instruction(tmp_path):
     pdf_path = tmp_path / "n8n.pdf"
     pdf = canvas.Canvas(str(pdf_path), invariant=1)
@@ -284,6 +317,50 @@ def test_non_substantive_source_metadata_and_boilerplate_are_rejected():
     assert "clinical image classification" in cleaned
 
 
+def test_pdf_excerpt_drops_a_leading_mid_sentence_fragment():
+    from core.relevance import clean_evidence_excerpt
+
+    cleaned = clean_evidence_excerpt(
+        "supplies a steady-state output active power of 2.75 MW. "
+        "The remaining power is supplied by the grid source(s). "
+        "The system initially operates in steady-state."
+    )
+    lowercase_brand = clean_evidence_excerpt(
+        "n8n connects apps and automates tasks using workflows. "
+        "A workflow is a series of steps that runs automatically."
+    )
+
+    assert not cleaned.startswith("supplies a steady-state")
+    assert "The remaining power is supplied by the grid source(s)." in cleaned
+    assert "The system initially operates in steady-state." in cleaned
+    assert lowercase_brand.startswith("n8n connects apps")
+
+
+def test_pdf_keyword_front_matter_is_not_used_as_research_evidence():
+    from core.relevance import clean_evidence_excerpt, is_substantive_evidence
+
+    raw = (
+        "Keywords— Battery Energy Storage System, Virtual Synchronous Generators, "
+        "Virtual Inertia, Frequency Response, Renewable Energy Sources, Grid Stability, "
+        "Droop Control I. INTRODUCTION Recently, a large amount of renewable energy "
+        "sources have been introduced and connected to national power grids worldwide. "
+        "This creates technical challenges for grid stability."
+    )
+    cleaned = clean_evidence_excerpt(raw)
+
+    assert "Keywords" not in cleaned
+    assert "Droop Control" not in cleaned
+    assert "INTRODUCTION" not in cleaned
+    assert cleaned.startswith("Recently, a large amount of renewable energy sources")
+    assert is_substantive_evidence(cleaned, source_title="Battery Energy Storage System")
+    assert clean_evidence_excerpt(
+        "Index Terms— battery energy storage, grid stability, frequency response"
+    ) == ""
+    assert not is_substantive_evidence(
+        "Keywords— Battery Energy Storage System, Grid Stability, Droop Control"
+    )
+
+
 def test_local_model_finding_must_be_supported_by_its_own_citations():
     relevant = Evidence(
         id="ev_healthcare",
@@ -346,6 +423,112 @@ def test_local_model_finding_must_be_supported_by_its_own_citations():
     assert "Remote surgery" not in findings[0]
     assert claims[0].evidence_ids == ["ev_healthcare"]
     assert any(item["evidence_id"] == "ev_healthcare" for item in agent.llm.source_payload)
+
+
+def test_local_model_uses_verified_extractive_claim_when_generated_claim_is_unsupported():
+    evidence = Evidence(
+        id="local_solar_1",
+        source_title="Solar Energy Storage.pdf",
+        source_type="local_pdf",
+        citation="Solar Energy Storage.pdf, Page 2",
+        excerpt=(
+            "Solar photovoltaic cells convert sunlight into electrical energy. "
+            "Battery storage systems can retain excess electricity for later use."
+        ),
+        page_number=2,
+    )
+    supported_sentence = "Solar photovoltaic cells convert sunlight into electrical energy."
+
+    class FakeLLM:
+        _is_online = True
+
+        def check_health(self):
+            return {"online": True, "model_available": True, "active_model": "test-model"}
+
+        def generate(self, **kwargs):
+            return json.dumps({
+                "executive_summary": supported_sentence,
+                "findings": [{
+                    "statement": supported_sentence,
+                    "evidence_ids": ["local_solar_1"],
+                }],
+                "claims": [{
+                    "statement": "Solar energy systems guarantee continuous electricity in every climate.",
+                    "evidence_ids": ["local_solar_1"],
+                }],
+            })
+
+    agent = AutonomousResearchAgent(ollama_client=FakeLLM())
+    agent.research_topic = "solar photovoltaic energy storage"
+    agent._active_mode = ResearchMode.HYBRID
+
+    result = agent._synthesize_with_local_model(
+        "How do solar photovoltaic systems generate and store electricity?", [evidence]
+    )
+
+    assert result is not None
+    findings, claims = result
+    assert len(findings) == 1
+    assert len(claims) == 1
+    assert claims[0].statement == supported_sentence
+    assert claims[0].evidence_ids == ["local_solar_1"]
+    assert claims[0].verification_status == "verified"
+    synthesis = next(
+        step for step in agent.execution_trace if step.action == "local_model_synthesis"
+    )
+    assert synthesis.details["model_claims_rejected_unsupported"] == 1
+    assert synthesis.details["extractive_claims_added"] == 1
+
+
+def test_local_model_rejects_claim_with_any_unknown_evidence_id():
+    evidence = Evidence(
+        id="local_solar_1",
+        source_title="Solar Energy Storage.pdf",
+        source_type="local_pdf",
+        citation="Solar Energy Storage.pdf, Page 2",
+        excerpt="Solar photovoltaic cells convert sunlight into electrical energy.",
+        page_number=2,
+    )
+    supported_sentence = "Solar photovoltaic cells convert sunlight into electrical energy."
+
+    class FakeLLM:
+        _is_online = True
+
+        def check_health(self):
+            return {"online": True, "model_available": True, "active_model": "test-model"}
+
+        def generate(self, **kwargs):
+            return json.dumps({
+                "executive_summary": supported_sentence,
+                "findings": [{
+                    "statement": supported_sentence,
+                    "evidence_ids": ["local_solar_1"],
+                }],
+                "claims": [{
+                    "statement": supported_sentence,
+                    "evidence_ids": ["local_solar_1", "invented_evidence_id"],
+                }],
+            })
+
+    agent = AutonomousResearchAgent(ollama_client=FakeLLM())
+    agent.research_topic = "solar photovoltaic energy"
+    agent._active_mode = ResearchMode.HYBRID
+
+    result = agent._synthesize_with_local_model(
+        "How do solar photovoltaic cells work?", [evidence]
+    )
+
+    assert result is not None
+    _, claims = result
+    assert len(claims) == 1
+    assert claims[0].statement == supported_sentence
+    assert claims[0].evidence_ids == ["local_solar_1"]
+    assert claims[0].verification_status == "verified"
+    synthesis = next(
+        step for step in agent.execution_trace if step.action == "local_model_synthesis"
+    )
+    assert synthesis.details["model_claims_rejected_invalid_references"] == 1
+    assert synthesis.details["extractive_claims_added"] == 1
 
 
 def test_offline_pdf_search_removes_publisher_boilerplate(tmp_path):

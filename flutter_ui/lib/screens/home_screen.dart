@@ -5,6 +5,8 @@ import '../services/api_service.dart';
 import '../models/research_models.dart';
 import 'results_screen.dart';
 import 'device_assessment_screen.dart';
+import 'pdf_library_screen.dart';
+import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final ApiService? api;
@@ -20,8 +22,6 @@ class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _queryController = TextEditingController();
   String _selectedMode = 'online';
   int _researchDepth = 3;
-  String? _selectedModel;
-  List<String> _installedModels = [];
   String? _pdfPath;
   String? _selectedPdfName;
   bool _isLoading = false;
@@ -44,7 +44,7 @@ class _HomeScreenState extends State<HomeScreen> {
     {
       'id': 'hybrid',
       'title': 'Hybrid Mode',
-      'desc': 'Combines local documents with academic search',
+      'desc': 'Local PDF + external academic search',
     },
   ];
 
@@ -53,25 +53,34 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _api = widget.api ?? ApiService();
     _loadResearchHistory();
-    _loadInstalledModels();
+    _loadResearchDepth();
   }
 
-  Future<void> _loadInstalledModels() async {
+  Future<void> _loadResearchDepth() async {
     try {
-      final health = await _api.getHealth();
-      final ollama = (health['ollama'] as Map?)?.cast<String, dynamic>() ?? {};
-      final models = (ollama['available_models'] as List? ?? [])
-          .whereType<String>()
-          .toList();
+      final settings = await _api.getSettings();
+      final configuredDepth = settings['max_subtasks'];
+      final depth = configuredDepth is num
+          ? configuredDepth.toInt()
+          : int.tryParse(configuredDepth?.toString() ?? '') ?? 3;
       if (!mounted) return;
-      setState(() {
-        _installedModels = models;
-        if (_selectedModel != null && !models.contains(_selectedModel)) {
-          _selectedModel = null;
-        }
-      });
+      setState(() => _researchDepth = depth.clamp(1, 10).toInt());
     } catch (_) {
-      // Health check may fail in widget tests without a running backend.
+      // Keep the safe three-subtask default while Settings is unavailable.
+    }
+  }
+
+  Future<void> _saveResearchDepth(int depth) async {
+    try {
+      final current = await _api.getSettings();
+      final updated = Map<String, dynamic>.from(current)
+        ..['max_subtasks'] = depth;
+      await _api.updateSettings(settings: updated);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save research depth: $error')),
+      );
     }
   }
 
@@ -114,6 +123,38 @@ class _HomeScreenState extends State<HomeScreen> {
         SnackBar(content: Text('Could not open saved report: $e')),
       );
     }
+  }
+
+  Future<void> _openPdfLibrary() async {
+    final selectedPdf = await Navigator.push<Map<String, dynamic>>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => PdfLibraryScreen(api: _api),
+      ),
+    );
+    if (!mounted || selectedPdf == null) return;
+
+    final path = selectedPdf['file_path']?.toString();
+    if (path == null || path.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('The selected PDF path is unavailable.')),
+      );
+      return;
+    }
+
+    setState(() {
+      _pdfPath = path;
+      _selectedPdfName =
+          selectedPdf['filename']?.toString() ?? 'Selected research PDF';
+      if (_selectedMode == 'online') _selectedMode = 'offline_mac';
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Selected ${_selectedPdfName!}. Offline mode is ready for research.',
+        ),
+      ),
+    );
   }
 
   Future<void> _deleteHistoryItem(String id) async {
@@ -221,6 +262,35 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<bool> _confirmHybridExternalSearch() async {
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Allow external academic search?'),
+        content: const Text(
+          'Hybrid Mode keeps your PDF file and full text on this device, '
+          'but sends search terms from your question and, when needed, a short '
+          'topic extracted from the PDF to arXiv and Crossref. Those services '
+          'receive the search terms, not your PDF file, full text or local '
+          'evidence passages. This approval applies only to this run. Choose '
+          'Offline Mode when no document-derived information should leave '
+          'this computer.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Approve & Run'),
+          ),
+        ],
+      ),
+    );
+    return approved == true;
+  }
+
   Future<void> _runResearch() async {
     final query = _queryController.text.trim();
     if (query.isEmpty) return;
@@ -233,6 +303,12 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
+    var hybridExternalSearchApproved = false;
+    if (_selectedMode == 'hybrid') {
+      hybridExternalSearchApproved = await _confirmHybridExternalSearch();
+      if (!mounted || !hybridExternalSearchApproved) return;
+    }
+
     setState(() => _isLoading = true);
     try {
       final report = await _api.runResearch(
@@ -240,7 +316,7 @@ class _HomeScreenState extends State<HomeScreen> {
         mode: _selectedMode,
         localPdfPath: _pdfPath,
         maxSubtasks: _researchDepth,
-        model: _selectedModel,
+        hybridExternalSearchApproved: hybridExternalSearchApproved,
       );
       if (!mounted) return;
       await Navigator.push(
@@ -286,6 +362,11 @@ class _HomeScreenState extends State<HomeScreen> {
         foregroundColor: Colors.white,
         actions: [
           IconButton(
+            tooltip: 'PDF Library',
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            onPressed: _openPdfLibrary,
+          ),
+          IconButton(
             tooltip: 'Device compatibility',
             icon: const Icon(Icons.memory_outlined),
             onPressed: () => Navigator.push(
@@ -294,6 +375,19 @@ class _HomeScreenState extends State<HomeScreen> {
                 builder: (context) => DeviceAssessmentScreen(api: _api),
               ),
             ),
+          ),
+          IconButton(
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => SettingsScreen(api: _api),
+                ),
+              );
+              if (mounted) _loadResearchDepth();
+            },
           ),
         ],
       ),
@@ -344,7 +438,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           size: 16, color: Color(0xFF166534)),
                       SizedBox(width: 6),
                       Text(
-                        'Private PDFs stay on this device',
+                        'PDF files stay on this device',
                         style: TextStyle(
                           color: Color(0xFF166534),
                           fontSize: 12,
@@ -425,6 +519,53 @@ class _HomeScreenState extends State<HomeScreen> {
                 );
               }).toList(),
             ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<int>(
+              isExpanded: true,
+              initialValue: _researchDepth,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                labelText: 'Research Depth (subtasks)',
+              ),
+              items: List.generate(
+                10,
+                (index) => DropdownMenuItem<int>(
+                  value: index + 1,
+                  child: Text(
+                    '${index + 1} ${index == 0 ? 'subtask' : 'subtasks'}',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              onChanged: _isLoading
+                  ? null
+                  : (value) {
+                      if (value != null) {
+                        setState(() => _researchDepth = value);
+                        _saveResearchDepth(value);
+                      }
+                    },
+            ),
+            if (_selectedMode == 'hybrid') ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade50,
+                  border: Border.all(color: Colors.amber.shade200),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'Hybrid Mode sends search terms from your question and, '
+                  'when needed, a short topic extracted from your PDF to '
+                  'arXiv and Crossref. Your PDF file and full text stay on '
+                  'this device. You must approve each run before external '
+                  'search begins.',
+                  style: TextStyle(fontSize: 12, height: 1.4),
+                ),
+              ),
+            ],
             const SizedBox(height: 20),
             if (_selectedMode == 'offline_mac' ||
                 _selectedMode == 'hybrid') ...[
@@ -457,85 +598,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 20),
             ],
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<int>(
-                    isExpanded: true,
-                    initialValue: _researchDepth,
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
-                      labelText: 'Research Depth',
-                    ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 2,
-                        child: Text(
-                          'Focused (2 subtasks)',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      DropdownMenuItem(
-                        value: 3,
-                        child: Text(
-                          'Standard (3 subtasks)',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      DropdownMenuItem(
-                        value: 4,
-                        child: Text(
-                          'Comprehensive (4 subtasks)',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                    onChanged: _isLoading
-                        ? null
-                        : (val) {
-                            if (val != null) {
-                              setState(() => _researchDepth = val);
-                            }
-                          },
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: DropdownButtonFormField<String?>(
-                    isExpanded: true,
-                    initialValue: _installedModels.contains(_selectedModel)
-                        ? _selectedModel
-                        : null,
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
-                      labelText: 'Local AI Model',
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text(
-                          'Automatic (extractive fallback)',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      ..._installedModels.map(
-                        (name) => DropdownMenuItem<String?>(
-                          value: name,
-                          child: Text(
-                            '$name (Installed)',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ],
-                    onChanged: _isLoading
-                        ? null
-                        : (val) => setState(() => _selectedModel = val),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
             Row(
               children: [
                 ElevatedButton(

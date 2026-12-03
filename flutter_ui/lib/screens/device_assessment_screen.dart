@@ -296,7 +296,21 @@ class _DeviceAssessmentScreenState extends State<DeviceAssessmentScreen> {
         state == 'extracting' ||
         state == 'creating_environment' ||
         state == 'installing_dependencies' ||
-        state == 'configuring';
+        state == 'configuring' ||
+        state == 'installed';
+  }
+
+  bool get _searxngInstallHasStatus {
+    final state =
+        (_searxngRuntime?['installation_state'] as Map?)?['state']?.toString();
+    return _searxngInstallActive ||
+        const {
+          'completed',
+          'failed',
+          'cancelled',
+          'installed_not_started',
+          'service_start_failed',
+        }.contains(state);
   }
 
   void _syncSearxngPolling() {
@@ -689,24 +703,24 @@ class _DeviceAssessmentScreenState extends State<DeviceAssessmentScreen> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Suggested runtime limits',
+                      const Text('Applied runtime limits',
                           style: TextStyle(
                               fontSize: 16, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
                       _metric('Ollama context cap',
                           '${runtimePolicy['ollama_context_tokens']} tokens'),
                       _metric(
-                          'Local job concurrency',
+                          'Research tasks per run (sequential)',
                           runtimePolicy['max_parallel_local_jobs']
                                   ?.toString() ??
                               '—'),
                       _metric(
-                          'SearXNG threads',
+                          'App-managed SearXNG threads',
                           runtimePolicy['suggested_searxng_threads']
                                   ?.toString() ??
                               '—'),
                       _metric(
-                          'Page fetch concurrency',
+                          'PDF fetching (sequential)',
                           runtimePolicy['max_parallel_page_fetches']
                                   ?.toString() ??
                               '—'),
@@ -933,7 +947,7 @@ class _DeviceAssessmentScreenState extends State<DeviceAssessmentScreen> {
                                   .replaceAll('_', ' ') ??
                               'Not running'),
                       if (searxngRuntime['installation_state'] is Map &&
-                          _searxngInstallActive) ...[
+                          _searxngInstallHasStatus) ...[
                         const SizedBox(height: 10),
                         Builder(builder: (context) {
                           final install =
@@ -955,17 +969,19 @@ class _DeviceAssessmentScreenState extends State<DeviceAssessmentScreen> {
                               LinearProgressIndicator(
                                   value: _searxngInstallActive
                                       ? (percent > 0 ? percent / 100 : null)
-                                      : (install['state'] == 'completed'
-                                          ? 1
-                                          : 0)),
+                                      : (install['installed'] == true ? 1 : 0)),
                               const SizedBox(height: 4),
                               Text(
                                   '${install['progress_percent'] ?? 0}% · ${install['state'] ?? ''}',
                                   style: TextStyle(
                                       fontSize: 12,
                                       color: Colors.grey.shade700)),
-                              if (install['error'] != null)
-                                Text(install['error'].toString(),
+                              if (install['error'] != null ||
+                                  install['service_error'] != null)
+                                Text(
+                                    (install['error'] ??
+                                            install['service_error'])
+                                        .toString(),
                                     style: TextStyle(
                                         fontSize: 12,
                                         color: Theme.of(context)

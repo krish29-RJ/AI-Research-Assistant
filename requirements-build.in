@@ -1,0 +1,2 @@
+# Direct input for the desktop packaging toolchain. Keep PyInstaller aligned with pyproject.toml [project.optional-dependencies].build.
+pyinstaller==6.22.3

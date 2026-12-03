@@ -6,6 +6,27 @@ from .model_catalog import recommend_models
 from .ollama_probe import probe_ollama
 
 
+def apply_runtime_policy(*, snapshot=None, ollama_clients=(), searxng_runtime=None) -> dict:
+    """Apply conservative hardware-derived limits to app-owned runtime clients."""
+    hardware = snapshot or collect_hardware_snapshot()
+    compatibility = assess_compatibility(hardware)
+    policy = dict(compatibility["suggested_runtime_policy"])
+
+    for client in ollama_clients:
+        client.num_ctx = policy["ollama_context_tokens"]
+
+    if searxng_runtime is not None:
+        searxng_runtime.configure_worker_threads(
+            policy["suggested_searxng_threads"]
+        )
+
+    return {
+        "hardware": hardware,
+        "compatibility": compatibility,
+        "policy": policy,
+    }
+
+
 def collect_device_assessment() -> dict:
     hardware = collect_hardware_snapshot()
     compatibility = assess_compatibility(hardware)

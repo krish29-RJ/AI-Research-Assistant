@@ -151,10 +151,23 @@ def test_installed_local_searxng_is_reused_not_spawned(tmp_path):
         ),
         process_factory=lambda *a, **kw: calls.append((a, kw)),
     )
+    manager.configure_worker_threads(4)
     result = manager.start()
     assert result["action"] == "reused_existing_service"
+    assert manager.worker_threads == 4
     assert calls == []
     assert result["process_owner"] == "existing_user_service"
+
+
+def test_searxng_worker_thread_configuration_is_bounded(tmp_path):
+    manager = SearXNGRuntimeManager(root_dir=tmp_path)
+    assert manager.worker_threads == 2
+
+    for invalid in (0, 7, True, 2.5):
+        with pytest.raises(ValueError, match="between 1 and 6"):
+            manager.configure_worker_threads(invalid)
+
+    assert manager.worker_threads == 2
 
 
 def test_start_refuses_to_take_over_a_non_searxng_local_port(tmp_path, monkeypatch):
@@ -335,12 +348,14 @@ def test_start_uses_waitress_and_local_only_configuration(tmp_path):
         return process
 
     manager._process_factory = process_factory
+    manager.configure_worker_threads(4)
     result = manager.start()
     command = process.args[0]
     environment = process.kwargs["env"]
     assert result["action"] == "started_by_this_app"
     assert command[1:3] == ["-m", "waitress"]
     assert "--listen=127.0.0.1:18901" in command
+    assert "--threads=4" in command
     assert command[-1] == "searx.webapp:app"
     assert environment["SEARXNG_BIND_ADDRESS"] == "127.0.0.1"
     assert environment["SEARXNG_SETTINGS_PATH"] == str(tmp_path / "config")
@@ -383,6 +398,157 @@ def _source_archive_bytes():
             info.size = len(payload)
             archive.addfile(info, io.BytesIO(payload))
     return buffer.getvalue()
+
+
+def _make_fake_installer_manager(root_dir, *, venv_builder=None):
+    archive_bytes = _source_archive_bytes()
+
+    class ArchiveResponse(FakeResponse):
+        def __init__(self):
+            super().__init__(archive_bytes, headers={"Content-Length": str(len(archive_bytes))})
+            self.offset = 0
+
+        def read(self, size=-1):
+            if size < 0:
+                size = len(archive_bytes)
+            chunk = archive_bytes[self.offset:self.offset + size]
+            self.offset += len(chunk)
+            return chunk
+
+    def opener(request, timeout=30):
+        if request.full_url == "https://github.com/searxng/searxng/archive/ac80ddb032691c723bdf0ecb4ab71848036a6cb7.tar.gz":
+            return ArchiveResponse()
+        return FakeResponse(b"<html><title>SearXNG</title></html>")
+
+    def command_runner(command, **kwargs):
+        joined = " ".join(command)
+        if "sys.version" in joined:
+            return type("Result", (), {"returncode": 0, "stdout": "3.13", "stderr": ""})()
+        if "searx.webapp" in joined:
+            return type("Result", (), {"returncode": 0, "stdout": "SearXNG and Waitress imports OK", "stderr": ""})()
+        if "find_spec" in joined:
+            return type("Result", (), {"returncode": 0, "stdout": "3.13.7\nTrue\nTrue\n", "stderr": ""})()
+        return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    def build_venv(target):
+        python = SearXNGRuntimeManager._venv_python(target)
+        python.parent.mkdir(parents=True)
+        python.write_text("fake python executable", encoding="utf-8")
+
+    return SearXNGRuntimeManager(
+        root_dir=root_dir,
+        base_url="127.0.0.1:18911",
+        opener=opener,
+        command_runner=command_runner,
+        venv_builder=venv_builder or build_venv,
+    )
+
+
+@pytest.mark.parametrize("failed_stage", ["venv", "settings"])
+def test_installer_rolls_back_only_newly_promoted_paths(tmp_path, monkeypatch, failed_stage):
+    root = tmp_path / "components"
+    manager = _make_fake_installer_manager(root)
+    original_rename = Path.rename
+    if failed_stage == "venv":
+        failed_destination = root / "venv"
+    else:
+        failed_destination = root / "config" / "settings.yml"
+
+    def fail_selected_promotion(path, target):
+        if Path(target) == failed_destination:
+            raise OSError("simulated promotion failure")
+        return original_rename(path, target)
+
+    monkeypatch.setattr(Path, "rename", fail_selected_promotion)
+    manager.start_install(approved=True)
+    manager._installer_thread.join(timeout=5)
+
+    assert not manager._installer_thread.is_alive()
+    assert manager._install_job["state"] == "failed"
+    assert "simulated promotion failure" in manager._install_job["error"]
+    assert not manager.source_dir.exists()
+    assert not (root / "venv").exists()
+    assert not (root / "config" / "settings.yml").exists()
+    assert not (root / "config").exists()
+    assert not list(root.glob("searxng-install-*"))
+
+
+def test_installer_keeps_valid_installation_when_service_start_fails(tmp_path, monkeypatch):
+    manager = _make_fake_installer_manager(tmp_path / "components")
+
+    def fail_service_start():
+        raise SearXNGError("simulated service startup failure")
+
+    monkeypatch.setattr(manager, "start", fail_service_start)
+    manager.start_install(approved=True)
+    manager._installer_thread.join(timeout=5)
+
+    assert manager._install_job["state"] == "service_start_failed"
+    assert manager._install_job["installed"] is True
+    assert manager._install_job["service_started"] is False
+    assert manager._install_job["error"] is None
+    assert "simulated service startup failure" in manager._install_job["service_error"]
+    assert manager.installed is True
+    assert manager.source_dir.is_dir()
+    assert (manager.root_dir / "venv").is_dir()
+    assert (manager.config_dir / "settings.yml").is_file()
+
+
+def test_shutdown_cancels_installer_subprocess_and_waits_for_cleanup(tmp_path):
+    import time
+
+    archive_bytes = _source_archive_bytes()
+
+    class ArchiveResponse(FakeResponse):
+        def __init__(self):
+            super().__init__(archive_bytes, headers={"Content-Length": str(len(archive_bytes))})
+            self.offset = 0
+
+        def read(self, size=-1):
+            chunk = archive_bytes[self.offset:self.offset + size]
+            self.offset += len(chunk)
+            return chunk
+
+    def opener(request, timeout=30):
+        if request.full_url == "https://github.com/searxng/searxng/archive/ac80ddb032691c723bdf0ecb4ab71848036a6cb7.tar.gz":
+            return ArchiveResponse()
+        return FakeResponse(b"<html><title>SearXNG</title></html>")
+
+    def build_venv(target):
+        python = SearXNGRuntimeManager._venv_python(target)
+        python.parent.mkdir(parents=True)
+        python.write_text(
+            "#!/usr/bin/env python3\nimport sys, time\n"
+            "if sys.argv[1:3] == ['-m', 'pip']:\n    time.sleep(60)\n",
+            encoding="utf-8",
+        )
+        python.chmod(0o755)
+
+    manager = SearXNGRuntimeManager(
+        root_dir=tmp_path / "components",
+        base_url="127.0.0.1:18911",
+        opener=opener,
+        venv_builder=build_venv,
+    )
+    manager.start_install(approved=True)
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline and manager._installer_process is None:
+        time.sleep(0.02)
+
+    process = manager._installer_process
+    assert process is not None, manager._install_job.get("error")
+    installer = manager._installer_thread
+    assert installer is not None and installer.daemon is False
+
+    manager.shutdown()
+
+    assert not installer.is_alive()
+    assert process.poll() is not None
+    assert manager._install_job["state"] == "cancelled"
+    assert not manager.source_dir.exists()
+    assert not (manager.root_dir / "venv").exists()
+    assert not (manager.config_dir / "settings.yml").exists()
+    assert not list(manager.root_dir.glob("searxng-install-*"))
 
 
 def test_approved_installer_downloads_pinned_source_into_private_venv(tmp_path):

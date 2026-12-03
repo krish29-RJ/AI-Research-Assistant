@@ -71,3 +71,14 @@ def test_offline_identity_stable(sample_pdf):
     first, second = extract_pdf(sample_pdf), extract_pdf(sample_pdf)
     assert first.document.paper_id == second.document.paper_id
     assert first.document.paper_id.startswith("local:")
+
+
+def test_missing_page_label_falls_back_to_physical_page_number(sample_pdf, monkeypatch):
+    monkeypatch.setattr(
+        "research_tools.pdf.PdfReader.page_labels",
+        property(lambda _reader: ["I"]),
+    )
+    result = extract_pdf(sample_pdf)
+    assert result.document.pages[0].page_label == "I"
+    assert result.document.pages[1].page_number == 2
+    assert result.document.pages[1].page_label == "2"

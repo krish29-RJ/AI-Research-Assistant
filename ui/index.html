@@ -67,6 +67,7 @@
   }
 
   .status-online { background: #dcfce7; color: #15803d; }
+  .status-warning { background: var(--warn-bg); color: var(--warn-text); }
 
   main {
     flex: 1;
@@ -155,6 +156,34 @@
     box-shadow: 0 0 0 3px rgba(30, 58, 138, 0.15);
   }
 
+  #queryInput {
+    display: block;
+    width: 100%;
+    min-height: 8rem;
+    max-height: 19rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    background: #ffffff;
+    color: var(--text-main);
+    font: inherit;
+    font-size: 0.96rem;
+    line-height: 1.6;
+    resize: vertical;
+    overflow-x: hidden;
+    overflow-y: hidden;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  #queryInput::placeholder { color: #94a3b8; }
+  #queryInput:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 4px rgba(30, 58, 138, 0.12);
+  }
+
   .mode-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -212,6 +241,18 @@
     transition: background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
   }
 
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
   .btn-primary {
     background: var(--primary);
     color: #ffffff;
@@ -227,6 +268,13 @@
   }
 
   .btn-secondary:hover { background: #e2e8f0; }
+  button:disabled, button[aria-disabled="true"] {
+    opacity: 0.55;
+    cursor: not-allowed;
+    box-shadow: none;
+    transform: none;
+  }
+  button:disabled:hover { box-shadow: none; }
 
   .upload-area {
     border: 2px dashed var(--border);
@@ -349,7 +397,14 @@
     border-top: 1px solid var(--border);
   }
   .history-item:first-child { border-top: 0; }
-  .history-item-title { font-weight: 600; overflow-wrap: anywhere; }
+  .history-item-title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
   .history-item-meta { color: var(--text-muted); font-size: 0.8rem; margin-top: 0.2rem; }
   .history-item-actions { display: flex; gap: 0.5rem; flex-shrink: 0; }
   .history-empty { color: var(--text-muted); font-size: 0.9rem; }
@@ -390,6 +445,276 @@
     transition: width 0.2s ease;
   }
   .component-note { color: var(--text-muted); font-size: 0.8rem; margin-top: 0.75rem; }
+
+  /* Five-page application shell */
+  .app-shell {
+    display: grid;
+    grid-template-columns: 238px minmax(0, 1fr);
+    align-items: stretch;
+    width: min(100%, 1520px);
+    flex: 1;
+    margin: 0 auto;
+  }
+  .sidebar {
+    position: sticky;
+    top: 5.1rem;
+    align-self: start;
+    min-height: calc(100vh - 5.1rem);
+    padding: 1.5rem 1rem;
+    border-right: 1px solid var(--border);
+    background: #fbfdff;
+  }
+  .sidebar-section-label {
+    margin: 0.25rem 0 0.55rem 0.65rem;
+    color: #94a3b8;
+    font-size: 0.68rem;
+    font-weight: 750;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+  }
+  .sidebar-nav { display: grid; gap: 0.25rem; }
+  .nav-link {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.72rem 0.8rem;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: transparent;
+    color: #475569;
+    text-align: left;
+    font-size: 0.88rem;
+    font-weight: 600;
+  }
+  .nav-link:hover { background: #f1f5f9; color: var(--text-main); }
+  .nav-link.is-active {
+    border-color: #dbeafe;
+    background: #eff6ff;
+    color: var(--primary);
+  }
+  .nav-icon {
+    display: inline-flex;
+    width: 1.3rem;
+    justify-content: center;
+    font-size: 1.05rem;
+  }
+  .sidebar-divider { height: 1px; margin: 1.15rem 0; background: var(--border); }
+  .sidebar-footer {
+    margin: 2rem 0.65rem 0;
+    color: #94a3b8;
+    font-size: 0.73rem;
+    line-height: 1.5;
+  }
+  main.app-main {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    margin: 0;
+    padding: 1.8rem 2rem 3rem;
+  }
+  .page-view { display: none; min-width: 0; }
+  .page-view.is-active { display: block; animation: page-in 0.16s ease-out; }
+  .page-heading { margin: 0.1rem 0 1.35rem; }
+  .page-heading-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .page-heading h1 {
+    margin: 0;
+    font-size: clamp(1.55rem, 3vw, 2rem);
+    line-height: 1.2;
+    letter-spacing: -0.035em;
+  }
+  .page-heading p {
+    max-width: 720px;
+    margin: 0.5rem 0 0;
+    color: var(--text-muted);
+    font-size: 0.92rem;
+    line-height: 1.55;
+  }
+  .page-eyebrow {
+    margin: 0 0 0.35rem;
+    color: var(--primary);
+    font-size: 0.7rem;
+    font-weight: 750;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .library-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    margin-bottom: 1rem;
+  }
+  .library-toolbar input { flex: 1; min-width: 120px; }
+  .library-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1rem 0;
+    border-top: 1px solid var(--border);
+  }
+  .library-item:first-child { border-top: 0; }
+  .library-item-main { display: flex; align-items: flex-start; gap: 0.85rem; min-width: 0; }
+  .library-file-icon {
+    display: grid;
+    flex: 0 0 42px;
+    width: 42px;
+    height: 46px;
+    place-items: center;
+    border: 1px solid #dbeafe;
+    border-radius: 9px;
+    background: #eff6ff;
+    color: var(--primary);
+    font-size: 1.15rem;
+  }
+  .library-item-title { overflow-wrap: anywhere; font-weight: 700; }
+  .library-item-meta { margin-top: 0.25rem; color: var(--text-muted); font-size: 0.78rem; line-height: 1.5; }
+  .library-item-actions { display: flex; flex-shrink: 0; flex-wrap: wrap; gap: 0.5rem; }
+  .library-item-actions button, .library-item-actions a { font-size: 0.8rem; padding: 0.55rem 0.75rem; }
+  .library-item-actions .btn-danger { border: 1px solid #fecaca; background: #fff1f2; color: #b91c1c; }
+  .library-item-actions .btn-danger:hover:not(:disabled) { background: #ffe4e6; }
+  .library-item-actions a { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 8px; color: var(--secondary); text-decoration: none; background: #f8fafc; }
+  .page-empty { padding: 2rem 1rem; color: var(--text-muted); text-align: center; }
+  .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem 1.25rem; }
+  .settings-field { min-width: 0; }
+  .settings-field input[type="number"], .settings-field input[type="text"], .settings-field select {
+    width: 100%;
+    min-height: 42px;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--text-main);
+    font: inherit;
+  }
+  .settings-help { margin: 0.35rem 0 0; color: var(--text-muted); font-size: 0.77rem; line-height: 1.45; }
+  #settingsStatus { min-height: 1.3rem; margin: 0.8rem 0; color: var(--text-muted); font-size: 0.84rem; }
+  .settings-control { display: flex; align-items: flex-start; gap: 0.7rem; margin: 0.85rem 0; }
+  .settings-control input { margin-top: 0.22rem; accent-color: var(--primary); }
+  .settings-control label { display: block; font-size: 0.88rem; font-weight: 650; }
+  .settings-control small { display: block; margin-top: 0.2rem; color: var(--text-muted); font-size: 0.77rem; font-weight: 400; line-height: 1.45; }
+  .searxng-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    width: 100%;
+    min-height: 92px;
+    padding: 1rem 1.1rem;
+    border: 1px solid #86efac;
+    border-radius: 12px;
+    background: #f0fdf4;
+    color: var(--text-main);
+    text-align: left;
+  }
+  .searxng-toggle:hover { box-shadow: 0 3px 12px rgba(15,23,42,0.07); }
+  .searxng-toggle:focus-visible { outline-offset: 3px; }
+  .searxng-toggle-copy { display: flex; align-items: center; gap: 0.9rem; min-width: 0; }
+  .searxng-toggle-indicator {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 2.5rem;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 10px;
+    background: #dcfce7;
+    color: #166534;
+    font-size: 1.25rem;
+    font-weight: 800;
+  }
+  .searxng-toggle-copy strong { display: block; font-size: 0.92rem; font-weight: 700; }
+  .searxng-toggle-copy small { display: block; margin-top: 0.28rem; color: var(--text-muted); font-size: 0.78rem; font-weight: 400; line-height: 1.45; }
+  .searxng-toggle-state {
+    flex: 0 0 auto;
+    padding: 0.38rem 0.75rem;
+    border-radius: 999px;
+    background: #dcfce7;
+    color: #166534;
+    font-size: 0.78rem;
+    font-weight: 750;
+  }
+  .searxng-toggle.is-disabled {
+    border-color: #cbd5e1;
+    background: #f8fafc;
+  }
+  .searxng-toggle.is-disabled .searxng-toggle-indicator {
+    background: #e2e8f0;
+    color: #475569;
+  }
+  .searxng-toggle.is-disabled .searxng-toggle-state {
+    background: #e2e8f0;
+    color: #475569;
+  }
+  @media (max-width: 560px) {
+    .searxng-toggle { align-items: flex-start; padding: 0.9rem; }
+    .searxng-toggle-state { margin-top: 0.1rem; }
+  }
+  .model-catalogue { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; margin-top: 1rem; }
+  .model-option { min-width: 0; padding: 1rem; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+  .model-option h3 { margin: 0; font-size: 0.94rem; overflow-wrap: anywhere; }
+  .model-option p { margin: 0.45rem 0; color: var(--text-muted); font-size: 0.78rem; line-height: 1.5; }
+  .model-option-badges { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.5rem 0; }
+  .model-option-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.75rem; }
+  .model-option-actions button { font-size: 0.78rem; padding: 0.48rem 0.65rem; }
+  .benchmark-results { margin-top: 1.1rem; display: grid; gap: 0.8rem; }
+  .benchmark-card { padding: 1.15rem; border: 1px solid #cbd5e1; border-radius: 12px; background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%); }
+  .benchmark-card.is-error { border-color: #fecaca; background: #fffafa; }
+  .benchmark-card-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
+  .benchmark-card h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+  .benchmark-card-subtitle { margin: 0.25rem 0 0; color: var(--text-muted); font-size: 0.78rem; }
+  .benchmark-status { display: inline-flex; align-items: center; gap: 0.35rem; border-radius: 999px; padding: 0.32rem 0.65rem; background: var(--success-bg); color: var(--success-text); font-size: 0.75rem; font-weight: 700; }
+  .benchmark-card.is-error .benchmark-status { background: var(--danger-bg); color: var(--danger-text); }
+  .benchmark-metrics { display: grid; grid-template-columns: minmax(0, 1.35fr) repeat(2, minmax(0, 1fr)); gap: 0.65rem; margin-top: 1rem; }
+  .benchmark-metric { min-width: 0; padding: 0.8rem; border: 1px solid var(--border); border-radius: 9px; background: rgba(255,255,255,0.85); }
+  .benchmark-metric-primary { border-color: #bfdbfe; background: #eff6ff; }
+  .benchmark-metric-value { display: block; font-size: clamp(1.05rem, 2.5vw, 1.55rem); font-weight: 750; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .benchmark-metric-primary .benchmark-metric-value { color: var(--primary); font-size: clamp(1.5rem, 3vw, 2.15rem); }
+  .benchmark-metric-label { display: block; margin-top: 0.25rem; color: var(--text-muted); font-size: 0.75rem; line-height: 1.35; }
+  .benchmark-note { margin: 0.85rem 0 0; color: var(--text-muted); font-size: 0.77rem; line-height: 1.5; }
+  .benchmark-loading { display: flex; align-items: center; gap: 0.65rem; padding: 0.9rem; border: 1px dashed #93c5fd; border-radius: 9px; color: #1e40af; background: #eff6ff; font-size: 0.84rem; }
+  .benchmark-spinner { width: 17px; height: 17px; flex: 0 0 auto; border: 2px solid #bfdbfe; border-top-color: #1d4ed8; border-radius: 50%; animation: benchmark-spin 0.8s linear infinite; }
+  @keyframes benchmark-spin { to { transform: rotate(360deg); } }
+  .service-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem; margin-bottom: 0.8rem; }
+  .service-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; margin-top: 0.9rem; }
+  .settings-progress { width: 100%; height: 9px; margin-top: 0.55rem; accent-color: var(--primary); }
+  .settings-status-text { color: var(--text-muted); font-size: 0.82rem; line-height: 1.5; overflow-wrap: anywhere; }
+  .about-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+  .about-card { margin: 0; }
+  .about-card h2 { margin: 0 0 0.6rem; font-size: 1rem; }
+  .about-card p, .about-card li { color: var(--text-muted); font-size: 0.86rem; line-height: 1.6; }
+  .about-card ul { margin: 0; padding-left: 1.2rem; }
+  .about-card-wide { grid-column: 1 / -1; }
+  @keyframes page-in { from { opacity: 0.75; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+  @media (max-width: 900px) {
+    .app-shell { grid-template-columns: minmax(0, 1fr); }
+    .sidebar {
+      position: static;
+      min-height: 0;
+      padding: 0.6rem 1rem;
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .sidebar-section-label { display: none; }
+    .sidebar-nav { display: flex; gap: 0.35rem; overflow-x: auto; }
+    .nav-link { width: auto; flex: 0 0 auto; white-space: nowrap; padding: 0.62rem 0.75rem; }
+    .sidebar-divider, .sidebar-footer { display: none; }
+    main.app-main { padding: 1.3rem 1.2rem 2.5rem; }
+  }
+  @media (max-width: 640px) {
+    main.app-main { padding: 1rem 0.85rem 2rem; }
+    .page-heading-row { align-items: flex-start; flex-direction: column; }
+    .settings-grid, .about-grid, .model-catalogue { grid-template-columns: 1fr; }
+    .about-card-wide { grid-column: auto; }
+    .library-toolbar { align-items: stretch; flex-direction: column; }
+    .library-item { align-items: stretch; flex-direction: column; }
+    .library-item-actions { justify-content: flex-start; }
+  }
   @media (max-width: 760px) {
     header { padding: 0.8rem 1rem; align-items: flex-start; gap: 0.7rem; flex-direction: column; }
     main { padding: 1rem 0.85rem 2rem; }
@@ -401,6 +726,18 @@
     .history-item-actions { justify-content: flex-start; }
     .export-bar { flex-direction: column; }
     .export-bar button { width: 100%; }
+  }
+
+  .spinner-dark {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid rgba(51,65,85,0.22);
+    border-radius: 50%;
+    border-top-color: #334155;
+    animation: spin 1s ease-in-out infinite;
+    margin-right: 6px;
+    vertical-align: middle;
   }
 
   .spinner {
@@ -428,21 +765,38 @@
   <div id="systemStatus" class="status-badge">Checking backend...</div>
 </header>
 
-<main>
+<div class="app-shell">
+  <aside class="sidebar" aria-label="Application navigation">
+    <div class="sidebar-section-label">Workspace</div>
+    <nav class="sidebar-nav" aria-label="Workspace pages">
+      <button class="nav-link is-active" type="button" data-page-link="research" aria-current="page"><span class="nav-icon" aria-hidden="true">⌕</span>Research</button>
+      <button class="nav-link" type="button" data-page-link="library"><span class="nav-icon" aria-hidden="true">▤</span>PDF Library</button>
+      <button class="nav-link" type="button" data-page-link="history"><span class="nav-icon" aria-hidden="true">◷</span>Research History</button>
+    </nav>
+    <div class="sidebar-divider"></div>
+    <div class="sidebar-section-label">Application</div>
+    <nav class="sidebar-nav" aria-label="Application pages">
+      <button class="nav-link" type="button" data-page-link="settings"><span class="nav-icon" aria-hidden="true">⚙</span>Settings</button>
+      <button class="nav-link" type="button" data-page-link="about"><span class="nav-icon" aria-hidden="true">ⓘ</span>About</button>
+    </nav>
+    <div class="sidebar-footer">Local-first research workspace<br>Runs on this computer</div>
+  </aside>
+  <main class="app-main" id="appMain">
+    <section class="page-view is-active" id="page-research" data-page-view="research">
   <section class="workspace-intro" aria-label="Research workspace introduction">
     <div>
       <div class="workspace-eyebrow">Local-first research workspace</div>
       <h1>Turn a research question into evidence.</h1>
       <p>Search public websites and academic literature, analyze your own PDFs, and build a source-linked report with your local AI model.</p>
     </div>
-    <div class="privacy-chip"><span aria-hidden="true">●</span> Private PDFs stay on this device</div>
+    <div class="privacy-chip"><span aria-hidden="true">●</span> PDF files stay on this device · Hybrid shares search terms with arXiv/Crossref after approval</div>
   </section>
 
   <!-- Research Configuration Card -->
   <div class="card">
     <div class="form-row">
-      <label>Research Topic / Query</label>
-      <input type="text" id="queryInput" placeholder="Enter a research question or topic..." value="">
+      <label for="queryInput">Research Topic / Query</label>
+      <textarea id="queryInput" rows="3" placeholder="Describe your research question or topic. You can write multiple sentences..." spellcheck="true"></textarea>
     </div>
 
     <div class="form-row">
@@ -458,14 +812,14 @@
         </div>
         <div class="mode-card" data-mode="hybrid" onclick="selectMode('hybrid')">
           <div class="mode-card-title">Hybrid Mode</div>
-          <div class="mode-card-desc">Combines local documents with academic databases</div>
+          <div class="mode-card-desc">Local PDF evidence + external arXiv/Crossref search</div>
         </div>
       </div>
     </div>
 
     <!-- PDF Upload area (for Offline / Hybrid research) -->
     <div id="pdfUploadSection" class="form-row" style="display: none;">
-      <label>Upload Research Document (PDF)</label>
+      <label for="pdfFileInput">Upload Research Document (PDF)</label>
       <div class="upload-area" onclick="document.getElementById('pdfFileInput').click()">
         <input type="file" id="pdfFileInput" accept=".pdf" style="display:none;" onchange="handleFileUpload(event)">
         <div id="uploadStatusText">Click to select a local PDF file for offline indexing</div>
@@ -473,74 +827,16 @@
       <input type="hidden" id="uploadedPdfPath" value="">
     </div>
 
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.9rem; margin-bottom: 1.2rem;">
-      <div>
-        <label for="depthSelect">Research Depth (Subtasks)</label>
-        <select id="depthSelect">
-          <option value="2">Focused (2 subtasks)</option>
-          <option value="3" selected>Standard (3 subtasks)</option>
-          <option value="4">Comprehensive (4 subtasks)</option>
-        </select>
-      </div>
-      <div>
-        <label for="modelSelect">Local AI Model (Installed)</label>
-        <select id="modelSelect">
-          <option value="">Automatic (default or extractive fallback)</option>
-        </select>
-      </div>
-    </div>
-
     <div class="button-group">
       <button class="btn-primary" id="runBtn" onclick="runResearch()">Run Research</button>
-      <button class="btn-secondary" onclick="previewPlan()">Preview Plan</button>
+      <button class="btn-secondary" id="previewPlanBtn" type="button" onclick="previewPlan()">Preview Plan</button>
     </div>
-  </div>
 
-  <!-- Local general-web search engine manager -->
-  <div class="card" id="searxngCard">
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap;">
-      <h2 style="margin:0; font-size:1.15rem;">Local web search engine</h2>
-      <span id="searxngStatusBadge" class="component-status-pill">Checking status…</span>
+    <!-- Preview and execution feedback stays beside the research controls. -->
+    <div id="progressPanel" class="progress-panel" role="region" aria-label="Research plan and execution trace" aria-live="polite">
+      <h3 style="margin-top:0; font-size:1.05rem;">Execution Trace &amp; Subtasks</h3>
+      <div id="subtaskList" aria-busy="false"></div>
     </div>
-    <p id="searxngDescription" class="history-empty" style="margin-top:0.75rem;">
-      Online Mode uses this device's local SearXNG service for general web search, alongside arXiv and Crossref.
-    </p>
-    <p id="searxngStatusText" role="status" aria-live="polite" class="history-empty">Checking the local SearXNG installation…</p>
-    <div id="searxngProgressSection" hidden>
-      <div class="component-progress-track" role="progressbar" aria-label="SearXNG installation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="searxngProgressTrack">
-        <div id="searxngProgressFill" class="component-progress-fill"></div>
-      </div>
-      <div id="searxngProgressLabel" class="history-empty"></div>
-    </div>
-    <div class="button-group" style="margin-top:1rem;">
-      <button class="btn-primary" id="searxngActionBtn" type="button" onclick="manageSearxng()" disabled>Checking…</button>
-      <button class="btn-secondary" id="searxngRefreshBtn" type="button" onclick="refreshSearxngStatus()">Refresh status</button>
-    </div>
-    <p id="searxngNote" class="component-note">
-      Installation downloads a pinned SearXNG source release and dependencies into this user's local application-data folder. Search queries are sent to external search engines; private PDFs and research history are not uploaded to SearXNG.
-    </p>
-    <p id="searxngError" role="alert" style="display:none; color:var(--danger-text); font-size:0.85rem;"></p>
-  </div>
-
-  <!-- Persisted local research history -->
-  <div class="card" id="historyCard">
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:1rem;">
-      <h2 style="margin:0; font-size:1.15rem;">Research History</h2>
-      <span style="font-size:0.78rem; color:var(--text-muted);">Saved on this device</span>
-    </div>
-    <div class="history-toolbar">
-      <input id="historySearch" type="text" placeholder="Search previous research topics..." aria-label="Search research history">
-      <button class="btn-secondary" id="historySearchBtn" type="button">Search</button>
-      <button class="btn-secondary" id="historyRefreshBtn" type="button">Refresh</button>
-    </div>
-    <div id="historyStatus" class="history-empty" role="status">Loading saved research...</div>
-    <div id="historyList"></div>
-  </div>
-
-  <!-- Execution Progress Panel -->
-  <div id="progressPanel" class="progress-panel">
-    <h3 style="margin-top:0; font-size:1.05rem;">Execution Trace & Subtasks</h3>
-    <div id="subtaskList"></div>
   </div>
 
   <!-- Results Section -->
@@ -551,7 +847,7 @@
     </div>
 
     <p id="researchTopicLabel" class="history-empty"></p>
-    <div id="providerNoticesBox" style="display:none; background:var(--warn-bg); color:var(--warn-text); padding:0.75rem 1rem; border-radius:6px; margin-bottom:1rem; font-size:0.86rem;"></div>
+    <div id="providerNoticesBox" class="provider-notices" role="status" aria-live="polite" hidden></div>
     <h3>Executive Summary</h3>
     <div id="executiveSummary" class="summary-box"></div>
 
@@ -578,19 +874,211 @@
       <button class="btn-secondary" onclick="exportReport('markdown')">Download Markdown (.md)</button>
       <button class="btn-secondary" onclick="exportReport('html')">Download HTML (.html)</button>
       <button class="btn-secondary" onclick="exportReport('pdf')">Download PDF (.pdf)</button>
-      <button class="btn-primary" onclick="window.print()">Print / Save as PDF</button>
+      <button class="btn-secondary" onclick="window.print()">Print / Save as PDF</button>
     </div>
   </div>
-</main>
+
+    </section>
+
+    <section class="page-view" id="page-history" data-page-view="history">
+      <div class="page-heading">
+        <div class="page-eyebrow">Workspace</div>
+        <h1>Research History</h1>
+        <p>Find previous research runs, reopen their full reports and export them again.</p>
+      </div>
+  <div class="card" id="historyCard">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:1rem;">
+      <h2 style="margin:0; font-size:1.15rem;">Saved reports</h2>
+      <span style="font-size:0.78rem; color:var(--text-muted);">Saved on this device</span>
+    </div>
+    <div class="history-toolbar">
+      <label class="visually-hidden" for="historySearch">Search research history</label>
+      <input id="historySearch" type="text" placeholder="Search previous research topics..." aria-label="Search research history">
+      <button class="btn-secondary" id="historySearchBtn" type="button">Search</button>
+      <button class="btn-secondary" id="historyRefreshBtn" type="button">Refresh</button>
+    </div>
+    <div id="historyStatus" class="history-empty" role="status">Loading saved research...</div>
+    <div id="historyList"></div>
+  </div>
+    </section>
+
+    <section class="page-view" id="page-library" data-page-view="library">
+      <div class="page-heading page-heading-row">
+        <div>
+          <div class="page-eyebrow">Workspace</div>
+          <h1>PDF Library</h1>
+          <p>Your research PDFs stored locally. Select a document to use it for Offline or Hybrid research.</p>
+        </div>
+        <button class="btn-primary" type="button" onclick="document.getElementById('libraryPdfFileInput').click()">＋ Add PDF</button>
+        <input type="file" id="libraryPdfFileInput" accept=".pdf" hidden onchange="handleFileUpload(event)">
+      </div>
+      <div class="card">
+        <div class="library-toolbar">
+          <label class="visually-hidden" for="pdfLibrarySearch">Search PDF library</label>
+          <input id="pdfLibrarySearch" type="text" placeholder="Search your PDF library..." aria-label="Search PDF library">
+          <button class="btn-secondary" id="pdfLibrarySearchBtn" type="button">Search</button>
+          <button class="btn-secondary" id="pdfLibraryRefreshBtn" type="button">Refresh</button>
+        </div>
+        <p id="pdfLibraryStatus" class="history-empty" role="status">Loading your local PDFs...</p>
+        <div id="pdfLibraryList"></div>
+      </div>
+      <p class="history-empty">PDFs remain on this computer. Older uploads may display a generated identifier because their original file names were not recorded at upload time.</p>
+    </section>
+
+    <section class="page-view" id="page-settings" data-page-view="settings">
+      <div class="page-heading">
+        <div class="page-eyebrow">Application</div>
+        <h1>Settings</h1>
+        <p>Manage local AI models, research behaviour and the local web-search service. Preferences are saved on this computer.</p>
+      </div>
+      <div class="card">
+        <form id="appSettingsForm">
+          <h2 style="margin-top:0; font-size:1rem;">Local AI model manager</h2>
+          <p class="settings-help">Choose an installed, approved Ollama model. Recommendations use this computer's available memory and storage.</p>
+          <div class="service-status" style="margin-top:0.8rem;">
+            <span id="ollamaRuntimeBadge" class="badge">Checking Ollama…</span>
+            <span id="ollamaRuntimeText" class="settings-status-text" role="status">Checking the local Ollama service.</span>
+            <button class="btn-secondary" id="startOllamaBtn" type="button" hidden>Start Ollama</button>
+          </div>
+          <div class="settings-field">
+            <label for="preferredModel">Preferred local AI model</label>
+            <select id="preferredModel" name="preferred_model" required>
+              <option value="qwen3.5:2b">qwen3.5:2b · loading installed models…</option>
+            </select>
+            <p id="preferredModelHelp" class="settings-help">Only models from the approved local catalogue can be selected.</p>
+          </div>
+          <div id="modelManagerStatus" class="settings-status-text" role="status" aria-live="polite"></div>
+          <div id="modelCatalogue" class="model-catalogue">
+            <div class="page-empty">Loading the approved model catalogue…</div>
+          </div>
+          <section id="benchmarkResults" class="benchmark-results" aria-label="Model benchmark results" aria-live="polite" hidden></section>
+          <div id="modelDownloadStatus" class="settings-status-text" role="status" aria-live="polite"></div>
+          <div class="settings-grid" style="margin-top:1.4rem; padding-top:1.2rem; border-top:1px solid var(--border);">
+            <div class="settings-field">
+              <label for="maxSubtasks">Research task depth</label>
+              <input id="maxSubtasks" name="max_subtasks" type="number" min="1" max="10" step="1">
+              <p class="settings-help">Maximum number of subtasks the research agent can create per run (1–10).</p>
+            </div>
+          </div>
+          <p class="settings-help">Automatic extraction of relevant open-access paper PDFs is always enabled for Online and Hybrid research when a PDF link is available. Completed research reports are always saved to local History.</p>
+          <div id="settingsStatus" role="status" aria-live="polite"></div>
+          <div class="button-group">
+            <button class="btn-primary" id="saveSettingsBtn" type="submit">Save preferences</button>
+          </div>
+        </form>
+      </div>
+      <div class="card">
+        <h2 style="margin-top:0; font-size:1rem;">SearXNG service manager</h2>
+        <button class="searxng-toggle is-disabled" id="searxngEnabled" type="button" aria-pressed="false">
+          <span class="searxng-toggle-copy">
+            <span class="searxng-toggle-indicator" id="searxngToggleIcon" aria-hidden="true">–</span>
+            <span>
+              <strong>Use SearXNG for general web research</strong>
+              <small>Use your local search engine alongside academic sources when researching online.</small>
+            </span>
+          </span>
+          <span class="searxng-toggle-state" id="searxngToggleState">Disabled</span>
+        </button>
+        <p class="settings-help">When disabled, Online and Hybrid research skip general web searches but continue using academic sources such as arXiv and Crossref. An installed SearXNG service starts automatically whenever this setting is enabled. Save preferences to apply your change. Hybrid runs separately require your approval because search terms from the question or a topic extracted from the PDF may be sent to arXiv and Crossref.</p>
+        <div class="service-status" style="margin-top:0.9rem;">
+          <span id="searxngRuntimeBadge" class="badge">Checking SearXNG…</span>
+          <span id="searxngRuntimeText" class="settings-status-text" role="status">Checking the local search service.</span>
+        </div>
+        <div id="searxngInstallProgress" class="settings-status-text" role="status" aria-live="polite"></div>
+        <div class="service-actions">
+          <button class="btn-secondary" id="installSearxngBtn" type="button" hidden>Install SearXNG</button>
+          <button class="btn-secondary" id="startSearxngBtn" type="button" hidden>Start service</button>
+          <button class="btn-secondary" id="stopSearxngBtn" type="button" hidden>Stop service</button>
+          <button class="btn-secondary" id="refreshSearxngBtn" type="button">Refresh status</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2 style="margin-top:0; font-size:1rem;">Privacy and local storage</h2>
+        <p class="history-empty">Your uploaded PDF files, saved preferences, local model configuration and completed research history are stored in the application's local data folder on this computer. Offline analysis and local model requests stay on this device. Before each Hybrid run, the app asks permission to send search terms from your question and, when needed, a short topic extracted from the PDF to arXiv and Crossref. The PDF file, full text and local evidence passages are not sent to those academic providers. Model downloads are handled by your local Ollama service.</p>
+      </div>
+    </section>
+
+    <section class="page-view" id="page-about" data-page-view="about">
+      <div class="page-heading">
+        <div class="page-eyebrow">Application</div>
+        <h1>About AI Research Assistant</h1>
+        <p>A local-first research workspace for exploring academic literature, analyzing private PDFs and producing evidence-linked reports.</p>
+        <p class="history-empty">Application build: 1.0.0+1</p>
+      </div>
+      <div class="about-grid">
+        <div class="card about-card about-card-wide">
+          <h2>What this application does</h2>
+          <p>AI Research Assistant breaks a research question into focused subtasks, retrieves public web and academic sources, analyzes local PDFs, checks evidence linked to claims and produces structured reports. Offline PDF research can run locally without sending private documents to a hosted AI service.</p>
+        </div>
+        <div class="card about-card">
+          <h2>Research modes</h2>
+          <ul>
+            <li><strong>Online:</strong> Local SearXNG general-web search plus arXiv and Crossref.</li>
+            <li><strong>Offline:</strong> Search and cite PDFs stored on this device.</li>
+            <li><strong>Hybrid:</strong> Combine local document evidence with external academic retrieval.</li>
+          </ul>
+        </div>
+        <div class="card about-card">
+          <h2>Technology stack</h2>
+          <ul>
+            <li>Python and FastAPI backend</li>
+            <li>HTML, CSS and JavaScript browser interface</li>
+            <li>Ollama for optional local model inference</li>
+            <li>SearXNG, arXiv and Crossref retrieval</li>
+            <li>SQLite research history and local PDF processing</li>
+          </ul>
+        </div>
+        <div class="card about-card">
+          <h2>Privacy approach</h2>
+          <p>PDF files and research history are stored locally. Online searches query external search providers. Before each Hybrid run, the app asks for approval to send search terms from the research question and possibly a short topic extracted from the PDF to arXiv and Crossref. The PDF file, its full text and local evidence passages are not sent to those providers. Offline PDF analysis does not require internet access or a hosted AI model.</p>
+        </div>
+        <div class="card about-card">
+          <h2>Project team</h2>
+          <ul>
+            <li>Shivansh Goel — Agent Logic &amp; Backend</li>
+            <li>Ripunjay Roshan — Research &amp; Tool Integration</li>
+            <li>Deekshith R — Analysis &amp; Verification</li>
+            <li>Pranav Singh — UI &amp; Report Generation</li>
+          </ul>
+        </div>
+        <div class="card about-card about-card-wide">
+          <h2>Important limitations</h2>
+          <p>Evidence and claim checks are heuristic safeguards, not peer review or proof of scientific truth. Web snippets are not equivalent to full-paper reading. Ollama is optional; without an available local model, the application uses its documented extractive fallback. Windows and Linux physical-machine validation remains outstanding.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
 
 <script>
   let currentMode = "online";
   let activeReport = null;
   let pdfUploadVersion = 0;
-  let searxngRuntime = null;
-  let searxngPollTimer = null;
-  let searxngActionBusy = false;
-  let searxngRefreshBusy = false;
+  let pdfLibraryItems = [];
+  let appSettings = {
+    preferred_model: "qwen3.5:2b",
+    max_subtasks: 3,
+    searxng_enabled: false
+  };
+  let localModelCatalogue = null;
+  let modelPullTimer = null;
+  let searxngInstallTimer = null;
+  const applicationPages = ["research", "library", "history", "settings", "about"];
+  function resizeQueryInput() {
+    const queryInput = document.getElementById("queryInput");
+    if (!queryInput) return;
+    const maxHeight = 304;
+    queryInput.style.height = "auto";
+    const nextHeight = Math.min(queryInput.scrollHeight, maxHeight);
+    queryInput.style.height = nextHeight + "px";
+    queryInput.style.overflowY = queryInput.scrollHeight > maxHeight ? "auto" : "hidden";
+  }
+
+  const queryInput = document.getElementById("queryInput");
+  if (queryInput) {
+    queryInput.addEventListener("input", resizeQueryInput);
+    resizeQueryInput();
+  }
 
   function escapeHtml(value) {
     return String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -604,6 +1092,581 @@
       return ["http:", "https:"].includes(parsed.protocol) ? escapeHtml(parsed.href) : "";
     } catch (_) {
       return "";
+    }
+  }
+
+  function navigateToPage(page, { updateHash = true } = {}) {
+    const target = applicationPages.includes(page) ? page : "research";
+    const pageSections = [...document.querySelectorAll("[data-page-view]")];
+    const previousSection = pageSections.find(section => section.classList.contains("is-active"));
+    const nextSection = pageSections.find(section => section.dataset.pageView === target);
+
+    // Programmatic navigation can originate from a focused control inside the
+    // page being hidden (for example, "Use for Research" in the PDF Library).
+    // Reveal the destination and move focus before aria-hiding the old page.
+    if (
+      previousSection &&
+      nextSection &&
+      previousSection !== nextSection &&
+      previousSection.contains(document.activeElement)
+    ) {
+      nextSection.classList.add("is-active");
+      nextSection.setAttribute("aria-hidden", "false");
+      const destinationHeading = nextSection.querySelector("h1");
+      if (destinationHeading) {
+        destinationHeading.setAttribute("tabindex", "-1");
+        destinationHeading.focus({ preventScroll: true });
+      } else {
+        document.querySelector(`[data-page-link="${target}"]`)?.focus({ preventScroll: true });
+      }
+    }
+
+    pageSections.forEach(section => {
+      const isActive = section.dataset.pageView === target;
+      section.classList.toggle("is-active", isActive);
+      section.setAttribute("aria-hidden", String(!isActive));
+    });
+    document.querySelectorAll("[data-page-link]").forEach(button => {
+      const isActive = button.dataset.pageLink === target;
+      button.classList.toggle("is-active", isActive);
+      if (isActive) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+    if (updateHash && window.location.hash !== "#" + target) {
+      window.history.replaceState(null, "", "#" + target);
+    }
+    const pageTitles = {
+      research: "Research",
+      library: "PDF Library",
+      history: "Research History",
+      settings: "Settings",
+      about: "About"
+    };
+    document.title = pageTitles[target] + " · AI Research Assistant";
+    window.scrollTo({ top: 0, behavior: "auto" });
+    if (target === "library") loadPdfLibrary();
+    if (target === "history") loadResearchHistory();
+    if (target === "settings") refreshSettingsPage();
+  }
+
+  function formatFileSize(bytes) {
+    const value = Number(bytes);
+    if (!Number.isFinite(value) || value < 0) return "Size unavailable";
+    if (value < 1024) return value + " B";
+    if (value < 1024 * 1024) return (value / 1024).toFixed(1) + " KB";
+    return (value / (1024 * 1024)).toFixed(1) + " MB";
+  }
+
+  function formatLocalDate(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "Date unavailable" : date.toLocaleString();
+  }
+
+  async function loadPdfLibrary() {
+    const status = document.getElementById("pdfLibraryStatus");
+    const list = document.getElementById("pdfLibraryList");
+    if (!status || !list) return;
+    const query = document.getElementById("pdfLibrarySearch").value.trim();
+    status.textContent = "Loading locally stored PDFs…";
+    list.innerHTML = "";
+    try {
+      const response = await fetch("/api/library/pdfs?limit=200&query=" + encodeURIComponent(query));
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not load the PDF library.");
+      pdfLibraryItems = Array.isArray(data.items) ? data.items : [];
+      if (!pdfLibraryItems.length) {
+        status.textContent = query ? "No PDFs match that search." : "No uploaded PDFs yet. Add a PDF to use it for Offline or Hybrid research.";
+        list.innerHTML = '<div class="page-empty">Your local PDF library is empty.</div>';
+        return;
+      }
+      status.textContent = pdfLibraryItems.length + " PDF(s) stored in the app's local upload library.";
+      list.innerHTML = pdfLibraryItems.map(item => {
+        const pages = Number.isInteger(item.page_count) ? item.page_count + " pages" : "Page count unavailable";
+        const chunks = Number.isInteger(item.chunks_indexed) ? item.chunks_indexed + " passages extracted at upload" : "Ready to index for research";
+        return '<article class="library-item" data-pdf-id="' + escapeHtml(item.id) + '">' +
+          '<div class="library-item-main"><div class="library-file-icon" aria-hidden="true">▤</div><div>' +
+          '<div class="library-item-title">' + escapeHtml(item.filename) + '</div>' +
+          '<div class="library-item-meta">' + escapeHtml(formatFileSize(item.size_bytes)) + ' · ' +
+          escapeHtml(pages) + ' · ' + escapeHtml(chunks) + '<br>Added ' +
+          escapeHtml(formatLocalDate(item.uploaded_at)) + '</div></div></div>' +
+          '<div class="library-item-actions">' +
+          '<button class="btn-primary" type="button" data-pdf-action="use">Use for Research</button>' +
+          '<a href="' + escapeHtml(item.download_url) + '" target="_blank" rel="noopener noreferrer">Open PDF</a>' +
+          '<button class="btn-danger" type="button" data-pdf-action="delete">Delete</button>' +
+          '</div></article>';
+      }).join("");
+    } catch (error) {
+      status.textContent = "PDF library unavailable: " + error.message;
+      list.innerHTML = '<div class="page-empty">Could not load your local PDFs.</div>';
+    }
+  }
+
+  function useLibraryPdf(fileId) {
+    const item = pdfLibraryItems.find(pdf => pdf.id === fileId);
+    if (!item) return;
+    document.getElementById("uploadedPdfPath").value = item.file_path;
+    document.getElementById("uploadStatusText").textContent =
+      "Selected '" + item.filename + "' from your PDF Library (" +
+      (item.page_count || "unknown") + " pages).";
+    selectMode("offline_mac");
+    navigateToPage("research");
+  }
+
+  async function deleteLibraryPdf(fileId, button) {
+    const item = pdfLibraryItems.find(pdf => pdf.id === fileId);
+    if (!item) return;
+    const confirmed = window.confirm(
+      'Delete "' + item.filename + '" from your local PDF Library? Existing research history and exported reports will be kept.'
+    );
+    if (!confirmed) return;
+
+    const status = document.getElementById("pdfLibraryStatus");
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Deleting…";
+    }
+    try {
+      const response = await fetch("/api/library/pdfs/" + encodeURIComponent(fileId), {
+        method: "DELETE"
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "Could not delete this PDF.");
+      await loadPdfLibrary();
+      status.textContent = data.metadata_deleted === false
+        ? '"' + item.filename + '" was deleted, but its metadata sidecar could not be removed.'
+        : '"' + item.filename + '" was deleted from your local PDF Library. Existing research history was kept.';
+    } catch (error) {
+      if (button) {
+        button.disabled = false;
+        button.textContent = "Delete";
+      }
+      status.textContent = "Could not delete PDF: " + error.message;
+    }
+  }
+
+  function renderSearxngToggle(enabled) {
+    const button = document.getElementById("searxngEnabled");
+    if (!button) return;
+    const isEnabled = Boolean(enabled);
+    button.setAttribute("aria-pressed", String(isEnabled));
+    button.classList.toggle("is-enabled", isEnabled);
+    button.classList.toggle("is-disabled", !isEnabled);
+    document.getElementById("searxngToggleState").textContent = isEnabled ? "Enabled" : "Disabled";
+    document.getElementById("searxngToggleIcon").textContent = isEnabled ? "✓" : "–";
+  }
+
+  async function loadAppSettings() {
+    const status = document.getElementById("settingsStatus");
+    try {
+      const response = await fetch("/api/settings");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not load local preferences.");
+      appSettings = { ...appSettings, ...data };
+      const controls = {
+        maxSubtasks: appSettings.max_subtasks
+      };
+      Object.entries(controls).forEach(([id, value]) => {
+        const element = document.getElementById(id);
+        if (element) element.value = value;
+      });
+      renderSearxngToggle(appSettings.searxng_enabled);
+      if (status) status.textContent = "Preferences loaded from this computer.";
+      return true;
+    } catch (error) {
+      // A failed settings read must never silently opt the user into web search.
+      appSettings = { ...appSettings, searxng_enabled: false };
+      renderSearxngToggle(false);
+      if (status) status.textContent = "Settings unavailable: " + error.message + " General web search is disabled until valid preferences are saved.";
+      return false;
+    }
+  }
+
+  async function refreshSettingsPage() {
+    await loadAppSettings();
+    await Promise.all([
+      loadOllamaRuntimeStatus(),
+      loadModelCatalogue(),
+      loadSearxngStatus(),
+      loadCurrentModelPull()
+    ]);
+  }
+
+  async function loadOllamaRuntimeStatus() {
+    const badge = document.getElementById("ollamaRuntimeBadge");
+    const text = document.getElementById("ollamaRuntimeText");
+    const startButton = document.getElementById("startOllamaBtn");
+    try {
+      const response = await fetch("/api/runtime/ollama");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not inspect Ollama.");
+      badge.textContent = data.api_online ? "Connected" : data.installed ? "Not running" : "Not installed";
+      badge.style.background = data.api_online ? "var(--success-bg)" : "var(--warn-bg)";
+      badge.style.color = data.api_online ? "var(--success-text)" : "var(--warn-text)";
+      text.textContent = data.message || "Local Ollama status retrieved.";
+      startButton.hidden = data.api_online || !data.installed;
+      startButton.disabled = false;
+      return data;
+    } catch (error) {
+      badge.textContent = "Unavailable";
+      text.textContent = error.message;
+      startButton.hidden = true;
+      return null;
+    }
+  }
+
+  function renderModelCatalogue(data) {
+    localModelCatalogue = data;
+    const list = document.getElementById("modelCatalogue");
+    const select = document.getElementById("preferredModel");
+    const help = document.getElementById("preferredModelHelp");
+    const installed = Array.isArray(data.installed_models) ? data.installed_models : [];
+    const approvedTags = new Set((Array.isArray(data.models) ? data.models : []).map(model => model.tag));
+    const installedNames = installed.map(item => item && item.name).filter(name => name && approvedTags.has(name));
+    const preferred = appSettings.preferred_model;
+    const options = installedNames.map(name => ({ name, installed: true }));
+    if (preferred && !options.some(option => option.name === preferred)) {
+      options.unshift({ name: preferred, installed: false });
+    }
+    select.innerHTML = options.map(option => '<option value="' + escapeHtml(option.name) + '">' +
+      escapeHtml(option.name) + (option.installed ? ' · Installed' : ' · saved choice (not confirmed installed)') + '</option>').join("");
+    if (!options.length) {
+      select.innerHTML = '<option value="">No approved model selected</option>';
+    }
+    select.value = preferred || (installedNames[0] || "");
+    if (help) {
+      help.textContent = installedNames.length
+        ? installedNames.length + " installed model(s) found. Select one, then save preferences to use it for future research."
+        : "No installed models were detected. Start Ollama or download an approved model below.";
+    }
+
+    const models = Array.isArray(data.models) ? data.models : [];
+    if (!models.length) {
+      list.innerHTML = '<div class="page-empty">The approved model catalogue is unavailable.</div>';
+      return;
+    }
+    list.innerHTML = models.map(model => {
+      const isInstalled = Boolean(model.installed || installedNames.includes(model.tag));
+      const isCurrent = model.tag === preferred;
+      const recommended = Boolean(model.recommended_for_current_device);
+      const badges = [
+        isInstalled ? '<span class="badge badge-verified">Installed</span>' : '<span class="badge badge-unverified">Not installed</span>',
+        recommended ? '<span class="badge badge-verified">Recommended for this device</span>' : (isInstalled ? '<span class="badge badge-insufficient">Above current RAM recommendation</span>' : ''),
+        isCurrent ? '<span class="badge badge-insufficient">Preferred</span>' : ''
+      ].filter(Boolean).join("");
+      const requirements = escapeHtml(model.approximate_download_size || "Download size unknown") +
+        ' download · ' + escapeHtml(String(model.minimum_available_memory_gb ?? "?") ) + ' GB available RAM · ' +
+        escapeHtml(String(model.minimum_free_disk_gb ?? "?")) + ' GB free storage required';
+      let actions = '';
+      if (isInstalled) {
+        actions += '<button class="btn-secondary" type="button" data-model-action="select" data-model="' + escapeHtml(model.tag) + '">Select model</button>';
+        actions += '<button class="btn-secondary" type="button" data-model-action="benchmark" data-model="' + escapeHtml(model.tag) + '">Benchmark</button>';
+      } else {
+        const canDownload = recommended && Boolean(data.ollama_api_online);
+        actions += '<button class="btn-primary" type="button" data-model-action="download" data-model="' + escapeHtml(model.tag) + '" ' + (canDownload ? '' : 'disabled') + '>Download model</button>';
+        if (!recommended) actions += '<span class="settings-help">Not recommended for the current available hardware.</span>';
+      }
+      return '<article class="model-option"><h3>' + escapeHtml(model.name) + '</h3>' +
+        '<div class="model-option-badges">' + badges + '</div>' +
+        '<p>Tag: ' + escapeHtml(model.tag) + '<br>' + requirements + '</p>' +
+        '<p>' + escapeHtml((model.parameter_count || "") + " parameters · ") +
+        escapeHtml((model.profiles || []).join(", ")) + ' profile</p>' +
+        '<div class="model-option-actions">' + actions + '</div></article>';
+    }).join("");
+  }
+
+  async function loadModelCatalogue() {
+    const list = document.getElementById("modelCatalogue");
+    try {
+      const response = await fetch("/api/runtime/models");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not load local models.");
+      renderModelCatalogue(data);
+      const hardwareSummary = "Hardware profile: " + data.hardware_profile + " · " + data.available_memory_gb +
+        " GB available RAM · " + data.free_disk_gb + " GB free disk space.";
+      document.getElementById("modelManagerStatus").textContent = data.ollama_api_online
+        ? hardwareSummary
+        : hardwareSummary + " Ollama is not connected: " + (data.ollama_error || "start the local service to inspect installed models and download approved models.");
+      return data;
+    } catch (error) {
+      list.innerHTML = '<div class="page-empty">Model catalogue unavailable: ' + escapeHtml(error.message) + '</div>';
+      document.getElementById("modelManagerStatus").textContent = error.message;
+      return null;
+    }
+  }
+
+  async function startOllamaService() {
+    const button = document.getElementById("startOllamaBtn");
+    const text = document.getElementById("ollamaRuntimeText");
+    button.disabled = true;
+    text.textContent = "Starting the local Ollama service…";
+    try {
+      const response = await fetch("/api/runtime/ollama/start", { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Ollama could not be started.");
+      text.textContent = data.message || data.action || "Ollama start request completed.";
+      await loadOllamaRuntimeStatus();
+      await loadModelCatalogue();
+    } catch (error) {
+      text.textContent = "Could not start Ollama: " + error.message;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  const modelBenchmarkResults = new Map();
+  const modelBenchmarksInProgress = new Set();
+
+  function renderBenchmarkResults() {
+    const panel = document.getElementById("benchmarkResults");
+    const cards = [];
+    modelBenchmarkResults.forEach((result, model) => {
+      if (result.state === "loading") {
+        cards.push('<div class="benchmark-loading" role="status"><span class="benchmark-spinner" aria-hidden="true"></span><span>Benchmarking <strong>' + escapeHtml(model) + '</strong> locally. Previous results remain available while this test runs.</span></div>');
+        return;
+      }
+      if (result.state === "error") {
+        cards.push('<article class="benchmark-card is-error"><div class="benchmark-card-header"><div><h3>' + escapeHtml(model) + '</h3><p class="benchmark-card-subtitle">Local model benchmark</p></div><span class="benchmark-status">Benchmark failed</span></div><p class="benchmark-note">' + escapeHtml(result.message) + '</p></article>');
+        return;
+      }
+      const data = result.data;
+      const speed = data.tokens_per_second == null ? "Not reported" : Number(data.tokens_per_second).toFixed(2);
+      const generation = data.generation_seconds == null ? "Not reported" : Number(data.generation_seconds).toFixed(3) + " s";
+      const total = data.total_seconds == null ? "Not reported" : Number(data.total_seconds).toFixed(3) + " s";
+      cards.push('<article class="benchmark-card"><div class="benchmark-card-header"><div><h3>' + escapeHtml(model) + '</h3><p class="benchmark-card-subtitle">Small local inference test · up to 32 generated tokens</p></div><span class="benchmark-status"><span aria-hidden="true">✓</span> Benchmark completed</span></div><div class="benchmark-metrics"><div class="benchmark-metric benchmark-metric-primary"><span class="benchmark-metric-value">' + escapeHtml(speed) + '</span><span class="benchmark-metric-label">Tokens per second</span></div><div class="benchmark-metric"><span class="benchmark-metric-value">' + escapeHtml(generation) + '</span><span class="benchmark-metric-label">Generation time</span></div><div class="benchmark-metric"><span class="benchmark-metric-value">' + escapeHtml(total) + '</span><span class="benchmark-metric-label">Total time</span></div></div><p class="benchmark-note">' + escapeHtml(data.note || "Performance varies with context, workload, thermal state and other running apps.") + '</p></article>');
+    });
+    panel.innerHTML = cards.join("");
+    panel.hidden = cards.length === 0;
+  }
+
+  async function benchmarkModel(model, button) {
+    if (modelBenchmarksInProgress.has(model)) return;
+    modelBenchmarksInProgress.add(model);
+    if (button) button.disabled = true;
+    modelBenchmarkResults.set(model, { state: "loading" });
+    renderBenchmarkResults();
+    try {
+      const response = await fetch("/api/device-assessment/benchmark", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model, num_predict: 32 })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "The model benchmark failed.");
+      modelBenchmarkResults.set(model, { state: "success", data });
+    } catch (error) {
+      modelBenchmarkResults.set(model, { state: "error", message: error.message || "Unknown benchmark error." });
+    } finally {
+      modelBenchmarksInProgress.delete(model);
+      if (button) button.disabled = false;
+      renderBenchmarkResults();
+    }
+  }
+
+  async function startModelDownload(model) {
+    if (!window.confirm("Download " + model + " through your local Ollama service? This may use several gigabytes of disk space and internet data.")) return;
+    const status = document.getElementById("modelDownloadStatus");
+    status.textContent = "Requesting approved model download…";
+    try {
+      const response = await fetch("/api/runtime/models/pull", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model, approved: true })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Model download could not start.");
+      if (data.action === "already_installed") {
+        status.textContent = data.message;
+        await loadModelCatalogue();
+        return;
+      }
+      const job = data.job || data;
+      renderModelPullStatus(job);
+      if (modelPullTimer) clearInterval(modelPullTimer);
+      modelPullTimer = setInterval(pollModelPull, 1200);
+    } catch (error) {
+      status.textContent = "Download not started: " + error.message;
+    }
+  }
+
+  function renderModelPullStatus(job) {
+    const status = document.getElementById("modelDownloadStatus");
+    if (!job) { status.textContent = ""; return; }
+    const rawPercent = job.layer_progress_percent;
+    const percent = rawPercent !== null && rawPercent !== undefined && Number.isFinite(Number(rawPercent))
+      ? Number(rawPercent) : null;
+    status.innerHTML = '<strong>' + escapeHtml(job.model || "Model download") + '</strong> · ' +
+      escapeHtml(job.status || job.state || "Working") +
+      (percent == null ? '' : '<progress class="settings-progress" max="100" value="' + percent + '"></progress><span>' + percent + '%</span>') +
+      (job.state === "completed" ? ' <span class="badge badge-verified">Installed and verified</span>' : '') +
+      (job.state === "failed" ? '<span class="badge badge-conflicting">Failed</span>' : '') +
+      (job.state === "cancelled" ? '<span class="badge badge-unverified">Paused</span>' : '') +
+      (job.state === "starting" || job.state === "downloading" || job.state === "verifying" || job.state === "cancelling"
+        ? ' <button class="btn-secondary" type="button" id="cancelModelDownloadBtn">Cancel download</button>' : '');
+    const cancel = document.getElementById("cancelModelDownloadBtn");
+    if (cancel) cancel.addEventListener("click", cancelModelDownload);
+  }
+
+  async function pollModelPull() {
+    try {
+      const response = await fetch("/api/runtime/models/pull/current");
+      if (!response.ok) return;
+      const job = await response.json();
+      if (!job) return;
+      renderModelPullStatus(job);
+      if (["completed", "cancelled", "failed"].includes(job.state)) {
+        clearInterval(modelPullTimer);
+        modelPullTimer = null;
+        await loadModelCatalogue();
+      }
+    } catch (error) {
+      document.getElementById("modelDownloadStatus").textContent = "Download status unavailable: " + error.message;
+    }
+  }
+
+  async function loadCurrentModelPull() {
+    try {
+      const response = await fetch("/api/runtime/models/pull/current");
+      if (!response.ok) return;
+      const job = await response.json();
+      if (!job) return;
+      renderModelPullStatus(job);
+      if (["starting", "downloading", "verifying", "cancelling"].includes(job.state) && !modelPullTimer) {
+        modelPullTimer = setInterval(pollModelPull, 1200);
+      }
+    } catch (_) { /* The model catalogue remains usable without a prior pull job. */ }
+  }
+
+  async function cancelModelDownload() {
+    try {
+      const response = await fetch("/api/runtime/models/pull/current");
+      const job = response.ok ? await response.json() : null;
+      if (!job || !job.job_id) return;
+      const result = await fetch("/api/runtime/models/pull/" + encodeURIComponent(job.job_id) + "/cancel", { method: "POST" });
+      const data = await result.json();
+      if (!result.ok) throw new Error(data.detail || "Could not cancel the download.");
+      renderModelPullStatus(data);
+    } catch (error) {
+      document.getElementById("modelDownloadStatus").textContent = "Could not cancel download: " + error.message;
+    }
+  }
+
+  async function loadSearxngStatus() {
+    const badge = document.getElementById("searxngRuntimeBadge");
+    const text = document.getElementById("searxngRuntimeText");
+    const installButton = document.getElementById("installSearxngBtn");
+    const startButton = document.getElementById("startSearxngBtn");
+    const stopButton = document.getElementById("stopSearxngBtn");
+    const progress = document.getElementById("searxngInstallProgress");
+    try {
+      const response = await fetch("/api/runtime/searxng");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Could not inspect SearXNG.");
+      const install = data.installation_state;
+      const installTerminalStates = ["completed", "failed", "cancelled", "installed_not_started", "service_start_failed"];
+      const installActive = install && !installTerminalStates.includes(install.state);
+      badge.textContent = data.api_online ? "Running" : data.state.replaceAll("_", " ");
+      badge.style.background = data.api_online ? "var(--success-bg)" : "var(--warn-bg)";
+      badge.style.color = data.api_online ? "var(--success-text)" : "var(--warn-text)";
+      text.textContent = data.message || "Local SearXNG status retrieved.";
+      installButton.hidden = data.state !== "installation_required" || Boolean(installActive);
+      startButton.hidden = !data.installed || data.api_online || Boolean(installActive);
+      stopButton.hidden = !data.can_stop || Boolean(appSettings.searxng_enabled);
+      if (install) {
+        progress.textContent = install.stage || install.message || install.state;
+        if (install.progress_percent != null) progress.textContent += " · " + install.progress_percent + "%";
+        if (install.error) progress.textContent += " · " + install.error;
+        if (install.service_error) progress.textContent += " · Service failed to start: " + install.service_error;
+      } else if (data.deployment_note && data.state === "runtime_incomplete") {
+        progress.textContent = data.deployment_note;
+      } else {
+        progress.textContent = "";
+      }
+      if (installActive && !searxngInstallTimer) {
+        searxngInstallTimer = setInterval(async () => {
+          const current = await loadSearxngStatus();
+          if (!current || !current.installation_state || installTerminalStates.includes(current.installation_state.state)) {
+            clearInterval(searxngInstallTimer);
+            searxngInstallTimer = null;
+          }
+        }, 1800);
+      }
+      return data;
+    } catch (error) {
+      badge.textContent = "Unavailable";
+      text.textContent = error.message;
+      installButton.hidden = true;
+      startButton.hidden = true;
+      stopButton.hidden = true;
+      return null;
+    }
+  }
+
+  async function runSearxngAction(action) {
+    const text = document.getElementById("searxngRuntimeText");
+    const buttons = ["installSearxngBtn", "startSearxngBtn", "stopSearxngBtn", "refreshSearxngBtn"]
+      .map(id => document.getElementById(id));
+    buttons.forEach(button => button.disabled = true);
+    try {
+      if (action === "install" && !window.confirm("Install the pinned SearXNG source and its dependencies in this application's local data folder? This requires an internet download and local disk space.")) return;
+      text.textContent = action === "install" ? "Installing SearXNG locally…" : action === "start" ? "Starting local SearXNG…" : action === "stop" ? "Stopping app-managed SearXNG…" : "Refreshing status…";
+      const endpoint = action === "install" ? "/api/runtime/searxng/install" : action === "refresh" ? "/api/runtime/searxng" : "/api/runtime/searxng/" + action;
+      const response = await fetch(endpoint, {
+        method: action === "refresh" ? "GET" : "POST",
+        headers: action === "install" ? { "Content-Type": "application/json" } : {},
+        body: action === "install" ? JSON.stringify({ approved: true }) : undefined
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "SearXNG action failed.");
+      if (data.stage || data.state === "downloading") {
+        document.getElementById("searxngInstallProgress").textContent = data.stage || data.status || data.state;
+      }
+      await loadSearxngStatus();
+    } catch (error) {
+      text.textContent = "SearXNG action failed: " + error.message;
+    } finally {
+      buttons.forEach(button => button.disabled = false);
+    }
+  }
+
+  async function saveAppSettings(event) {
+    event.preventDefault();
+    const status = document.getElementById("settingsStatus");
+    const saveButton = document.getElementById("saveSettingsBtn");
+    const maxSubtasks = Number(document.getElementById("maxSubtasks").value);
+    if (!Number.isInteger(maxSubtasks) || maxSubtasks < 1 || maxSubtasks > 10) {
+      status.textContent = "Research task depth must be a whole number from 1 to 10.";
+      return;
+    }
+    const selectedModel = document.getElementById("preferredModel").value;
+    if (!selectedModel) {
+      status.textContent = "Select an approved local model.";
+      return;
+    }
+    const payload = {
+      preferred_model: selectedModel,
+      max_subtasks: maxSubtasks,
+      searxng_enabled: document.getElementById("searxngEnabled").getAttribute("aria-pressed") === "true"
+    };
+    saveButton.disabled = true;
+    saveButton.textContent = "Saving…";
+    status.textContent = "Saving preferences locally…";
+    try {
+      const response = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "Preferences could not be saved.");
+      appSettings = { ...data };
+      status.textContent = "Preferences saved on this computer. SearXNG web search is " +
+        (data.searxng_enabled ? "enabled." : "disabled; academic sources remain available.");
+      await Promise.all([loadModelCatalogue(), loadSearxngStatus()]);
+    } catch (error) {
+      status.textContent = "Could not save settings: " + error.message;
+    } finally {
+      saveButton.disabled = false;
+      saveButton.textContent = "Save preferences";
     }
   }
 
@@ -625,11 +1688,16 @@
       status.textContent = `${items.length} saved research run(s).`;
       list.innerHTML = items.map(item => {
         const date = new Date(Number(item.created_at) * 1000).toLocaleString();
+        const modeLabel = ({
+          online: "Online",
+          offline_mac: "Offline",
+          hybrid: "Hybrid"
+        })[item.mode] || item.mode;
         return `
           <div class="history-item" data-history-id="${escapeHtml(item.id)}">
             <div>
               <div class="history-item-title">${escapeHtml(item.query)}</div>
-              <div class="history-item-meta">${escapeHtml(item.mode)} · ${escapeHtml(item.status)} · ${escapeHtml(date)}</div>
+              <div class="history-item-meta">${escapeHtml(modeLabel)} · ${escapeHtml(item.status)} · ${escapeHtml(date)}</div>
             </div>
             <div class="history-item-actions">
               <button class="btn-secondary" type="button" data-history-action="open">Open</button>
@@ -651,7 +1719,9 @@
       if (!response.ok) throw new Error("Saved report could not be opened.");
       const report = await response.json();
       activeReport = report;
+      navigateToPage("research");
       document.getElementById("queryInput").value = report.query;
+      resizeQueryInput();
       if (["online", "offline_mac", "hybrid"].includes(report.mode)) selectMode(report.mode);
       renderReport(report);
       document.getElementById("resultsCard").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -673,264 +1743,51 @@
     }
   }
 
-  function searxngInstallIsActive(status) {
-    const installState = status?.installation_state?.state;
-    return ["preparing", "downloading", "extracting", "creating_environment", "installing_dependencies", "configuring"].includes(installState);
-  }
-
-  function scheduleSearxngPoll() {
-    if (searxngPollTimer !== null) {
-      window.clearTimeout(searxngPollTimer);
-      searxngPollTimer = null;
-    }
-    if (!searxngInstallIsActive(searxngRuntime)) return;
-    searxngPollTimer = window.setTimeout(async () => {
-      searxngPollTimer = null;
-      await refreshSearxngStatus({ silent: true });
-    }, 1500);
-  }
-
-  function renderSearxngStatus(status) {
-    searxngRuntime = status;
-    const badge = document.getElementById("searxngStatusBadge");
-    const message = document.getElementById("searxngStatusText");
-    const button = document.getElementById("searxngActionBtn");
-    const progressSection = document.getElementById("searxngProgressSection");
-    const progressFill = document.getElementById("searxngProgressFill");
-    const progressTrack = document.getElementById("searxngProgressTrack");
-    const progressLabel = document.getElementById("searxngProgressLabel");
-    const errorText = document.getElementById("searxngError");
-    const install = status.installation_state || null;
-    const installActive = searxngInstallIsActive(status);
-    const installFailed = install?.state === "failed";
-    const percent = Number.isFinite(Number(install?.progress_percent))
-      ? Math.max(0, Math.min(100, Number(install.progress_percent))) : 0;
-
-    let label = "Unavailable";
-    let tone = "warning";
-    const enabled = status.enabled !== false;
-    if (status.api_online === true && enabled) {
-      label = "Running";
-      tone = "ready";
-      const version = status.version ? ` · ${status.version}` : "";
-      const endpoint = status.base_url ? ` · ${status.base_url}` : "";
-      message.textContent = `Local general web search is ready${version}${endpoint}.`;
-      document.getElementById("searxngDescription").textContent = "Online Mode uses this device's local SearXNG service for general web search, alongside arXiv and Crossref.";
-      document.getElementById("searxngNote").textContent = "SearXNG runs locally on this device. Search queries are sent to external search engines; uploaded PDFs and research history are not sent to SearXNG.";
-    } else if (!enabled && status.installed === true) {
-      label = "Disabled";
-      tone = "warning";
-      message.textContent = "Local SearXNG web search is disabled. Online Mode will use arXiv and Crossref only until you re-enable it.";
-      document.getElementById("searxngDescription").textContent = "Local SearXNG is installed but disabled by your setting.";
-      document.getElementById("searxngNote").textContent = "Enable SearXNG to include general web search in Online Mode.";
-    } else if (installActive) {
-      label = "Installing";
-      tone = "warning";
-      message.textContent = install?.stage || "Installing SearXNG and its local dependencies…";
-    } else if (installFailed) {
-      label = "Installation failed";
-      tone = "error";
-      message.textContent = install.error || "SearXNG installation failed. Review the local installation log before retrying.";
-      document.getElementById("searxngNote").textContent = "Installation failed. Existing local data was preserved; review the error before retrying.";
-    } else if (status.state === "installation_required") {
-      label = "Not installed";
-      tone = "warning";
-      message.textContent = "SearXNG is not installed on this computer. Approve the local installation to enable general web search.";
-      document.getElementById("searxngDescription").textContent = "Install the local search component once to enable general web results. arXiv and Crossref work independently.";
-      document.getElementById("searxngNote").textContent = "Installation downloads a pinned source release and dependencies into this user's local application-data folder. It requires internet access for setup and does not require Docker or administrator access.";
-    } else if (status.state === "installed_not_running") {
-      label = "Installed · Stopped";
-      tone = "warning";
-      message.textContent = `SearXNG ${status.version || ""} is installed locally but stopped. Start it to enable general web search.`;
-      document.getElementById("searxngDescription").textContent = "SearXNG is installed on this device. Start the local service to enable general web search.";
-      document.getElementById("searxngNote").textContent = "The service listens only on the local computer. Search queries are sent to external search engines; uploaded PDFs and research history are not sent to SearXNG.";
-    } else if (status.state === "runtime_incomplete" || status.source_present === true) {
-      label = "Needs inspection";
-      tone = "error";
-      message.textContent = "A partial SearXNG installation was detected. Existing component files were preserved; inspect local logs before attempting repair.";
-    } else {
-      message.textContent = status.message || "Could not determine the local SearXNG status.";
-    }
-
-    badge.textContent = label;
-    badge.className = `component-status-pill ${tone}`;
-    errorText.style.display = installFailed ? "block" : "none";
-    errorText.textContent = installFailed ? (install.error || "Installation failed.") : "";
-
-    if (install && installActive) {
-      progressSection.hidden = false;
-      progressFill.style.width = `${percent}%`;
-      progressTrack.setAttribute("aria-valuenow", String(percent));
-      progressLabel.textContent = `${install.stage || install.state || "Installation"} · ${percent}%`;
-    } else {
-      progressSection.hidden = true;
-      progressFill.style.width = "0%";
-      progressTrack.setAttribute("aria-valuenow", "0");
-      progressLabel.textContent = "";
-    }
-
-    button.dataset.action = "";
-    let disableButton = searxngActionBusy || installActive || (status.source_present === true && status.installed !== true);
-    if (searxngActionBusy) {
-      button.textContent = "Working…";
-    } else if (installActive) {
-      button.textContent = "Installing SearXNG…";
-    } else if (!enabled && status.installed === true) {
-      button.dataset.action = "enable";
-      button.textContent = "Enable & Start SearXNG";
-    } else if (status.api_online === true) {
-      if (status.can_stop === true) {
-        button.dataset.action = "disable";
-        button.textContent = "Disable & Stop SearXNG";
-      } else {
-        button.dataset.action = "disable";
-        button.textContent = "Disable Web Search (External SearXNG)";
-      }
-    } else if (status.installed === true) {
-      button.dataset.action = "enable";
-      button.textContent = "Start local SearXNG";
-    } else if (status.source_present === true) {
-      button.textContent = "Installation needs inspection";
-      disableButton = true;
-    } else {
-      button.dataset.action = "install";
-      button.textContent = "Install SearXNG locally";
-    }
-    button.disabled = disableButton;
-    scheduleSearxngPoll();
-  }
-
-  async function refreshSearxngStatus({ silent = false } = {}) {
-    if (searxngRefreshBusy) return;
-    searxngRefreshBusy = true;
-    const refreshButton = document.getElementById("searxngRefreshBtn");
-    if (refreshButton) refreshButton.disabled = true;
-    try {
-      const response = await fetch("/api/runtime/searxng");
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "Could not inspect local SearXNG.");
-      renderSearxngStatus(data);
-    } catch (error) {
-      const message = document.getElementById("searxngStatusText");
-      const errorText = document.getElementById("searxngError");
-      message.textContent = "Could not read the local SearXNG status.";
-      errorText.textContent = error.message;
-      errorText.style.display = "block";
-      const badge = document.getElementById("searxngStatusBadge");
-      badge.textContent = "Status unavailable";
-      badge.className = "component-status-pill error";
-      const button = document.getElementById("searxngActionBtn");
-      button.disabled = true;
-      button.textContent = "SearXNG status unavailable";
-    } finally {
-      searxngRefreshBusy = false;
-      if (refreshButton) refreshButton.disabled = false;
-    }
-  }
-
-  async function manageSearxng() {
-    if (searxngActionBusy) return;
-    const button = document.getElementById("searxngActionBtn");
-    const action = button.dataset.action;
-    if (!action) return;
-
-    if (action === "install") {
-      const confirmed = window.confirm(
-        "Install local SearXNG?\n\nThis downloads a pinned SearXNG source revision and its Python dependencies into this user's application-data folder. It creates a private Python environment and local settings.\n\nIt does not install system packages, require administrator access, use Docker, or change system services. The search service binds only to 127.0.0.1. Search queries go to external search engines over the internet; your private PDFs and research history are not uploaded.\n\nThe installer requires internet access and Python 3.10–3.13. Native Waitress hosting is experimental. Approve this one-time local installation?"
-      );
-      if (!confirmed) return;
-    }
-
-    searxngActionBusy = true;
-    button.disabled = true;
-    button.textContent = action === "install" ? "Starting installation…" : (action === "enable" || action === "start") ? "Enabling SearXNG…" : "Disabling SearXNG…";
-    document.getElementById("searxngError").style.display = "none";
-    try {
-      let endpoint = "/api/runtime/searxng/settings";
-      let options = { method: "POST" };
-      if (action === "install") {
-        endpoint = "/api/runtime/searxng/install";
-        options = {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ approved: true })
-        };
-      } else if (action === "enable" || action === "disable") {
-        options = {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enabled: action === "enable" })
-        };
-      } else if (action === "start") {
-        endpoint = "/api/runtime/searxng/start";
-      } else {
-        endpoint = "/api/runtime/searxng/stop";
-      }
-      const response = await fetch(endpoint, options);
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || `Could not ${action} local SearXNG.`);
-      await refreshSearxngStatus();
-      await checkHealth();
-    } catch (error) {
-      const errorText = document.getElementById("searxngError");
-      errorText.textContent = error.message;
-      errorText.style.display = "block";
-    } finally {
-      searxngActionBusy = false;
-      await refreshSearxngStatus({ silent: true });
-    }
-  }
-
-  function populateInstalledModels(ollama) {
-    const select = document.getElementById("modelSelect");
-    if (!select) return;
-    const previous = select.value;
-    const installed = Array.isArray(ollama?.available_models) ? ollama.available_models : [];
-    const options = ['<option value="">Automatic (default or extractive fallback)</option>'];
-    for (const modelName of installed) {
-      options.push(`<option value="${escapeHtml(modelName)}">${escapeHtml(modelName)} (Installed)</option>`);
-    }
-    select.innerHTML = options.join("");
-    if (previous && installed.includes(previous)) {
-      select.value = previous;
-    }
-  }
-
   async function checkHealth() {
     try {
       const res = await fetch("/api/health");
       if (res.ok) {
         const data = await res.json();
-        populateInstalledModels(data.ollama);
         const badge = document.getElementById("systemStatus");
         const backendStatus = data.ai_ready
-          ? `Backend and local AI: Ready (${data.ollama?.active_model || ""})`
+          ? "Backend and local AI: Ready"
           : "Backend connected; local AI unavailable";
         let webStatus = "Local SearXNG: Status unavailable";
+        let webSearchReady = Boolean(data.web_search_available);
         try {
           const searchRes = await fetch("/api/runtime/searxng");
           if (searchRes.ok) {
             const search = await searchRes.json();
             const installState = search.installation_state?.state;
+            const installTerminalStates = ["completed", "failed", "cancelled", "installed_not_started", "service_start_failed"];
             const installationInProgress = Boolean(
-              installState && !["completed", "failed"].includes(installState)
+              installState && !installTerminalStates.includes(installState)
             );
-            if (search.enabled === false) {
-              webStatus = "Local SearXNG: Disabled";
-            } else if (search.api_online === true || data.web_search_available === true) {
+            if (search.api_online === true || data.web_search_available === true) {
               webStatus = "Local SearXNG: Ready";
+              webSearchReady = true;
             } else if (installationInProgress) {
               webStatus = "Local SearXNG: Installation in progress";
+              webSearchReady = false;
+            } else if (installState === "service_start_failed") {
+              webStatus = "Local SearXNG: Installed, but service failed to start";
+              webSearchReady = false;
+            } else if (installState === "installed_not_started") {
+              webStatus = "Local SearXNG: Installed; service start was skipped";
+              webSearchReady = false;
             } else if (installState === "failed") {
               webStatus = "Local SearXNG: Installation failed";
             } else if (search.state === "installation_required") {
               webStatus = "Local SearXNG: Install to enable web search";
             } else if (search.state === "installed_not_running") {
               webStatus = "Local SearXNG: Installed, but not running";
+              webSearchReady = false;
             } else if (search.state === "runtime_incomplete") {
               webStatus = "Local SearXNG: Runtime needs repair";
+              webSearchReady = false;
             } else {
               webStatus = "Local SearXNG: Unavailable";
+              webSearchReady = false;
             }
           }
         } catch (_) {
@@ -938,7 +1795,8 @@
           // endpoint cannot be reached; avoid showing a misleading key requirement.
         }
         badge.textContent = backendStatus + " · " + webStatus;
-        badge.className = "status-badge status-online";
+        const servicesReady = Boolean(data.ai_ready && webSearchReady);
+        badge.className = "status-badge " + (servicesReady ? "status-online" : "status-warning");
       }
     } catch (e) {
       const badge = document.getElementById("systemStatus");
@@ -985,6 +1843,7 @@
         document.getElementById("uploadStatusText").textContent =
           `Indexed '${file.name}' (${data.details.page_count} pages, ${data.details.chunks_indexed} citation chunks)`;
         document.getElementById("uploadedPdfPath").value = data.file_path;
+        await loadPdfLibrary();
       } else {
         document.getElementById("uploadStatusText").textContent = `Upload failed: ${data.detail || "Error"}`;
       }
@@ -998,12 +1857,22 @@
     const query = document.getElementById("queryInput").value.trim();
     if (!query) return alert("Please enter a research topic.");
 
+    const localPdfPath = document.getElementById("uploadedPdfPath").value;
+    if ((currentMode === "offline_mac" || currentMode === "hybrid") && !localPdfPath) {
+      return alert("Please upload and index a PDF before previewing this mode.");
+    }
+
     const panel = document.getElementById("progressPanel");
     const list = document.getElementById("subtaskList");
-    panel.style.display = "block";
-    list.innerHTML = "<p>Formulating research plan...</p>";
+    const previewBtn = document.getElementById("previewPlanBtn");
 
-    const depth = Number(document.getElementById("depthSelect").value) || 3;
+    panel.style.display = "block";
+    list.setAttribute("aria-busy", "true");
+    list.innerHTML = '<p><span class="spinner-dark" aria-hidden="true"></span>Generating your research plan…</p>';
+    previewBtn.disabled = true;
+    previewBtn.innerHTML = '<span class="spinner-dark" aria-hidden="true"></span>Planning…';
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+
     try {
       const res = await fetch("/api/research/plan", {
         method: "POST",
@@ -1011,23 +1880,31 @@
         body: JSON.stringify({
           query: query,
           mode: currentMode,
-          local_pdf_path: document.getElementById("uploadedPdfPath").value || null,
-          max_subtasks: depth
+          local_pdf_path: localPdfPath || null,
+          max_subtasks: appSettings.max_subtasks
         })
       });
+      const data = await res.json();
       if (!res.ok) {
-        const error = await res.json();
-        throw new Error(error.detail || "Plan request failed");
+        throw new Error(data.detail || "Plan request failed");
       }
-      const tasks = await res.json();
-      list.innerHTML = tasks.map((t, idx) => `
+      if (!Array.isArray(data) || data.length === 0) {
+        throw new Error("The planner returned no subtasks. Please try again.");
+      }
+
+      list.innerHTML = data.map((t, idx) => `
         <div class="subtask-item">
           <div><strong>Subtask ${idx + 1}:</strong> ${escapeHtml(t.goal)} (<code>${escapeHtml(t.tool_name)}</code>)</div>
           <span class="badge" style="background:#e2e8f0; color:#334155;">PLANNED</span>
         </div>
       `).join("");
     } catch (e) {
-      list.innerHTML = `<p style="color:red">Failed to generate plan: ${escapeHtml(e.message)}</p>`;
+      list.innerHTML = `<p role="alert" style="color:red">Failed to generate plan: ${escapeHtml(e.message)}</p>`;
+    } finally {
+      list.setAttribute("aria-busy", "false");
+      previewBtn.disabled = false;
+      previewBtn.textContent = "Preview Plan";
+      requestAnimationFrame(() => panel.scrollIntoView({ behavior: "smooth", block: "nearest" }));
     }
   }
 
@@ -1038,8 +1915,14 @@
     if ((currentMode === "offline_mac" || currentMode === "hybrid") && !localPdfPath) {
       return alert("Please upload and index a PDF before running this mode.");
     }
-    const depth = Number(document.getElementById("depthSelect").value) || 3;
-    const selectedModel = document.getElementById("modelSelect")?.value || null;
+
+    let hybridExternalSearchApproved = false;
+    if (currentMode === "hybrid") {
+      hybridExternalSearchApproved = window.confirm(
+        "Hybrid Mode keeps your PDF file and full text on this device, but sends search terms from your question and, when needed, a short topic extracted from the PDF to arXiv and Crossref. These providers do not receive the PDF file, full text or local evidence passages. Approve this external academic search for this run?"
+      );
+      if (!hybridExternalSearchApproved) return;
+    }
 
     const runBtn = document.getElementById("runBtn");
     runBtn.disabled = true;
@@ -1063,9 +1946,8 @@
           query: query,
           mode: currentMode,
           local_pdf_path: localPdfPath || null,
-          max_subtasks: depth,
-          auto_extract_top_pdf: true,
-          model: selectedModel
+          max_subtasks: appSettings.max_subtasks,
+          hybrid_external_search_approved: hybridExternalSearchApproved
         })
       });
 
@@ -1093,21 +1975,22 @@
 
     document.getElementById("researchTopicLabel").textContent = report.research_topic ? "Research topic used for source matching: " + report.research_topic : "";
     const noticesBox = document.getElementById("providerNoticesBox");
-    if (Array.isArray(report.provider_notices) && report.provider_notices.length) {
-      noticesBox.style.display = "block";
-      noticesBox.innerHTML = "<strong>Source notices:</strong> " + report.provider_notices.map(n => escapeHtml(n)).join(" · ");
-    } else {
-      noticesBox.style.display = "none";
-      noticesBox.innerHTML = "";
-    }
+    const providerNotices = Array.isArray(report.provider_notices) ? report.provider_notices : [];
+    noticesBox.hidden = providerNotices.length === 0;
+    noticesBox.textContent = providerNotices.length
+      ? "Source notices: " + providerNotices.map(notice => String(notice)).join(" · ")
+      : "";
     document.getElementById("executiveSummary").textContent = report.executive_summary;
 
     const findingsList = document.getElementById("findingsList");
 
     const sourceNumbers = new Map(report.evidence_pool.map((ev, index) => [ev.id, index + 1]));
+    // Replace longer evidence IDs first (ev_10 before ev_1) to prevent prefix collisions.
     const sortedSourceEntries = [...sourceNumbers.entries()].sort((a, b) => b[0].length - a[0].length);
+    const findings = Array.isArray(report.findings) ? report.findings : [];
+
     const sourceRefs = ids => {
-      const values = [...new Set((ids || []).map(id => sourceNumbers.get(id)).filter(Boolean))];
+      const values = (ids || []).map(id => sourceNumbers.get(id)).filter(Boolean);
       return values.length ? values.map(number => `[${number}]`).join(", ") : "None";
     };
     const readerText = value => {
@@ -1117,9 +2000,10 @@
       }
       return text;
     };
-    findingsList.innerHTML = (report.findings || []).length
-      ? report.findings.map(item => `<li>${escapeHtml(readerText(item))}</li>`).join("")
-      : "<li>No evidence-backed findings were produced.</li>";
+    findingsList.innerHTML = findings.length
+      ? findings.map(finding => `<li>${escapeHtml(readerText(finding))}</li>`).join("")
+      : '<li class="history-empty">No key findings were produced for this report.</li>';
+
     const metadataOnly = ev => {
       const words = String(ev.excerpt || "").match(/\b[A-Za-z][A-Za-z'-]{2,}\b/g) || [];
       const excerptTokens = String(ev.excerpt || "").toLowerCase().match(/[a-z0-9]+/g) || [];
@@ -1174,6 +2058,11 @@
         <span class="badge" style="background:#dcfce7; color:#15803d;">COMPLETED</span>
       </div>
     `).join("");
+
+    document.getElementById("resultsCard").scrollIntoView({
+      behavior: "smooth",
+      block: "start"
+    });
   }
 
   async function exportReport(format) {
@@ -1206,6 +2095,13 @@
   }
 
 
+  document.querySelectorAll("[data-page-link]").forEach(button => {
+    button.addEventListener("click", () => navigateToPage(button.dataset.pageLink));
+  });
+  window.addEventListener("hashchange", () => {
+    navigateToPage(window.location.hash.slice(1), { updateHash: false });
+  });
+
   document.getElementById("historySearchBtn").addEventListener("click", loadResearchHistory);
   document.getElementById("historyRefreshBtn").addEventListener("click", () => {
     document.getElementById("historySearch").value = "";
@@ -1223,9 +2119,56 @@
     if (button.dataset.historyAction === "delete") deleteResearchHistory(id);
   });
 
-  checkHealth();
-  refreshSearxngStatus();
-  loadResearchHistory();
+  document.getElementById("pdfLibrarySearchBtn").addEventListener("click", loadPdfLibrary);
+  document.getElementById("pdfLibraryRefreshBtn").addEventListener("click", () => {
+    document.getElementById("pdfLibrarySearch").value = "";
+    loadPdfLibrary();
+  });
+  document.getElementById("pdfLibrarySearch").addEventListener("keydown", event => {
+    if (event.key === "Enter") loadPdfLibrary();
+  });
+  document.getElementById("pdfLibraryList").addEventListener("click", event => {
+    const button = event.target.closest("button[data-pdf-action]");
+    const item = button?.closest("[data-pdf-id]");
+    if (!button || !item) return;
+    if (button.dataset.pdfAction === "use") useLibraryPdf(item.dataset.pdfId);
+    if (button.dataset.pdfAction === "delete") deleteLibraryPdf(item.dataset.pdfId, button);
+  });
+  document.getElementById("appSettingsForm").addEventListener("submit", saveAppSettings);
+  document.getElementById("searxngEnabled").addEventListener("click", () => {
+    const button = document.getElementById("searxngEnabled");
+    const nextValue = button.getAttribute("aria-pressed") !== "true";
+    renderSearxngToggle(nextValue);
+    document.getElementById("settingsStatus").textContent =
+      "SearXNG preference changed. Select Save preferences to apply it.";
+  });
+  document.getElementById("modelCatalogue").addEventListener("click", event => {
+    const button = event.target.closest("button[data-model-action]");
+    if (!button) return;
+    const model = button.dataset.model;
+    if (button.dataset.modelAction === "select") {
+      document.getElementById("preferredModel").value = model;
+      document.getElementById("modelManagerStatus").textContent = model + " selected. Save preferences to make it the preferred model for future research.";
+    } else if (button.dataset.modelAction === "benchmark") {
+      benchmarkModel(model, button);
+    } else if (button.dataset.modelAction === "download") {
+      startModelDownload(model);
+    }
+  });
+  document.getElementById("startOllamaBtn").addEventListener("click", startOllamaService);
+  document.getElementById("installSearxngBtn").addEventListener("click", () => runSearxngAction("install"));
+  document.getElementById("startSearxngBtn").addEventListener("click", () => runSearxngAction("start"));
+  document.getElementById("stopSearxngBtn").addEventListener("click", () => runSearxngAction("stop"));
+  document.getElementById("refreshSearxngBtn").addEventListener("click", () => runSearxngAction("refresh"));
+
+  async function initializeApplication() {
+    await refreshSettingsPage();
+    await checkHealth();
+    const requestedPage = window.location.hash.slice(1);
+    const initialPage = applicationPages.includes(requestedPage) ? requestedPage : "research";
+    navigateToPage(initialPage, { updateHash: !applicationPages.includes(requestedPage) });
+  }
+  initializeApplication();
 </script>
 
 </body>

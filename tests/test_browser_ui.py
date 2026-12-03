@@ -8,16 +8,24 @@ def test_browser_ui_uses_local_search_and_platform_neutral_offline_mode():
     assert "Tavily key required" not in ui
     assert "Offline Mac Mode" not in ui
     assert "Saved locally on this Mac" not in ui
-    assert "Private PDFs stay on this device" in ui
+    assert "PDF files stay on this device" in ui
+    assert "Hybrid shares search terms with arXiv/Crossref after approval" in ui
     assert "Local SearXNG" in ui
 
 
-def test_browser_ui_hides_completed_searxng_install_progress():
+def test_browser_ui_removes_the_entire_local_web_search_engine_manager():
     ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
         encoding="utf-8"
     )
-    assert "if (install && installActive)" in ui
-    assert "progressSection.hidden = true" in ui
+    assert 'id="searxngCard"' not in ui
+    assert "Local web search engine" not in ui
+    assert 'id="searxngActionBtn"' not in ui
+    assert 'id="searxngRefreshBtn"' not in ui
+    assert "function manageSearxng" not in ui
+    assert "function refreshSearxngStatus" not in ui
+    assert "function renderSearxngStatus" not in ui
+    assert "local SearXNG plus arXiv & Crossref" in ui
+    assert 'fetch("/api/runtime/searxng")' in ui
 
 
 def test_browser_report_uses_numbered_references_and_does_not_render_internal_ids():
@@ -28,3 +36,182 @@ def test_browser_report_uses_numbered_references_and_does_not_render_internal_id
     assert "sourceRefs(c.evidence_ids)" in ui
     assert "escapeHtml(ev.id)" not in ui
     assert "TEXTUALLY SUPPORTED (HEURISTIC)" in ui
+
+
+def test_browser_plan_preview_is_next_to_controls_and_reports_progress():
+    ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    controls = ui.index('id="previewPlanBtn"')
+    preview_panel = ui.index('id="progressPanel"')
+    results_panel = ui.index('id="resultsCard"')
+    history_panel = ui.index('id="historyCard"')
+
+    assert controls < preview_panel < results_panel < history_panel
+    assert 'id="searxngCard"' not in ui
+    assert 'document.getElementById("resultsCard").scrollIntoView' in ui
+    assert 'id="subtaskList" aria-busy="false"' in ui
+    assert 'Generating your research plan' in ui
+    assert 'previewBtn.disabled = true' in ui
+    assert 'previewBtn.textContent = "Preview Plan"' in ui
+    assert 'panel.scrollIntoView' in ui
+    assert 'Failed to generate plan:' in ui
+    assert 'max_subtasks: appSettings.max_subtasks' in ui
+
+
+def test_research_query_editor_wraps_long_text_and_auto_expands():
+    ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert '<textarea id="queryInput" rows="3"' in ui
+    assert 'label for="queryInput"' in ui
+    assert '#queryInput {' in ui
+    assert 'overflow-wrap: anywhere;' in ui
+    assert 'overflow-x: hidden;' in ui
+    assert 'max-height: 19rem;' in ui
+    assert 'queryInput.addEventListener("input", resizeQueryInput)' in ui
+    assert 'queryInput.style.height = nextHeight + "px"' in ui
+    assert 'resizeQueryInput();' in ui
+    assert 'id="queryInput" placeholder=' not in ui
+
+
+
+def test_browser_ui_has_five_navigable_pages_and_shared_sidebar():
+    ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    for page in ("research", "library", "history", "settings", "about"):
+        assert f'data-page-link="{page}"' in ui
+        assert f'data-page-view="{page}"' in ui
+    assert 'class="sidebar"' in ui
+    assert '@media (max-width: 900px)' in ui
+    assert '.app-shell { grid-template-columns: minmax(0, 1fr); }' in ui
+    assert "function navigateToPage" in ui
+    assert 'window.addEventListener("hashchange"' in ui
+
+
+def test_browser_ui_wires_pdf_library_and_persistent_settings():
+    ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert 'id="libraryPdfFileInput"' in ui
+    assert 'fetch("/api/library/pdfs?limit=200&query="' in ui
+    assert 'data-pdf-action="use"' in ui
+    assert 'data-pdf-action="delete"' in ui
+    assert "function deleteLibraryPdf(fileId, button)" in ui
+    assert "window.confirm(" in ui
+    assert 'method: "DELETE"' in ui
+    assert 'button.dataset.pdfAction === "delete"' in ui
+    assert 'fetch("/api/settings")' in ui
+    assert 'method: "PUT"' in ui
+    assert "appSettings.max_subtasks" in ui
+    assert 'id="autoExtractTopPdf"' not in ui
+    assert 'id="saveResearchHistory"' not in ui
+    assert "appSettings.auto_extract_top_pdf" not in ui
+    assert "appSettings.save_research_history" not in ui
+    assert "is always enabled for Online and Hybrid research" in ui
+    assert "are always saved to local History" in ui
+    assert 'id="defaultResearchMode"' not in ui
+    assert "appSettings.default_research_mode" not in ui
+    assert 'data-mode="online"' in ui
+    assert 'data-mode="offline_mac"' in ui
+    assert 'data-mode="hybrid"' in ui
+    assert 'id="defaultExportBtn"' not in ui
+    assert 'id="defaultExportFormat"' not in ui
+    assert 'Download Markdown (.md)' in ui
+    assert 'Download HTML (.html)' in ui
+    assert 'Download PDF (.pdf)' in ui
+    assert 'onclick="exportReport(\'markdown\')"' in ui
+    assert 'onclick="exportReport(\'html\')"' in ui
+    assert 'onclick="exportReport(\'pdf\')"' in ui
+    assert '<select id="preferredModel" name="preferred_model"' in ui
+    assert 'type="text" maxlength="160" autocomplete="off" spellcheck="false"' not in ui
+    assert 'id="modelCatalogue"' in ui
+    assert 'data-model-action="benchmark"' in ui
+    assert 'id="benchmarkResults"' in ui
+    assert 'function renderBenchmarkResults()' in ui
+    assert 'Tokens per second' in ui
+    assert 'Generation time' in ui
+    assert 'Total time' in ui
+    assert 'modelBenchmarksInProgress' in ui
+    assert 'benchmark-spinner' in ui
+    assert 'data-model-action="download"' in ui
+    assert 'id="searxngEnabled"' in ui
+    assert 'id="searxngAutoStart"' not in ui
+    assert "Local web search preferences" not in ui
+    service_card = ui.index('id="searxngEnabled"')
+    service_manager = ui.index('SearXNG service manager')
+    assert service_manager < service_card
+    assert 'id="searxngEnabled" type="button" aria-pressed="false"' in ui
+    assert 'id="searxngToggleState">Disabled</span>' in ui
+    assert 'function renderSearxngToggle(enabled)' in ui
+    assert 'renderSearxngToggle(appSettings.searxng_enabled)' in ui
+    assert 'getAttribute("aria-pressed") === "true"' in ui
+    assert 'id="installSearxngBtn"' in ui
+    assert 'id="startSearxngBtn"' in ui
+    assert 'id="stopSearxngBtn"' in ui
+    assert 'fetch("/api/runtime/models")' in ui
+    assert 'fetch("/api/runtime/searxng")' in ui
+
+
+def test_browser_report_renders_key_findings_with_numbered_source_references():
+    ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert 'id="findingsList"' in ui
+    assert "const findings = Array.isArray(report.findings) ? report.findings : [];" in ui
+    assert "findingsList.innerHTML = findings.length" in ui
+    assert "readerText(finding)" in ui
+    assert "No key findings were produced for this report." in ui
+
+
+def test_browser_navigation_moves_focus_before_hiding_the_previous_page():
+    ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert "previousSection.contains(document.activeElement)" in ui
+    assert 'nextSection.setAttribute("aria-hidden", "false")' in ui
+    assert 'destinationHeading.focus({ preventScroll: true })' in ui
+
+
+def test_browser_ui_uses_degraded_status_and_muted_disabled_button_styles():
+    ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert ".status-warning" in ui
+    assert 'servicesReady ? "status-online" : "status-warning"' in ui
+    assert 'button:disabled, button[aria-disabled="true"]' in ui
+    assert 'label class="visually-hidden" for="historySearch"' in ui
+    assert 'label class="visually-hidden" for="pdfLibrarySearch"' in ui
+
+
+def test_history_displays_friendly_mode_names_and_clamps_long_queries():
+    ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert 'offline_mac: "Offline"' in ui
+    assert "-webkit-line-clamp: 2;" in ui
+
+
+
+def test_browser_ui_fails_closed_when_saved_settings_cannot_be_loaded():
+    ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert 'searxng_enabled: false' in ui
+    assert 'aria-pressed="false"' in ui
+    assert 'appSettings = { ...appSettings, searxng_enabled: false };' in ui
+    assert 'renderSearxngToggle(false);' in ui
+    assert "General web search is disabled until valid preferences are saved." in ui
+
+
+
+def test_browser_hybrid_run_requires_approval_and_sends_the_consent_flag():
+    ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert 'if (currentMode === "hybrid")' in ui
+    assert "hybridExternalSearchApproved = window.confirm(" in ui
+    assert "if (!hybridExternalSearchApproved) return;" in ui
+    assert "hybrid_external_search_approved: hybridExternalSearchApproved" in ui
+    assert "local evidence passages" in ui

@@ -113,7 +113,7 @@ def package_artifact(app_bundle: Path, target: str, architecture: str) -> Path:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--platform", choices=("macos", "windows", "linux"), default="auto")
+    parser.add_argument("--platform", choices=("auto", "macos", "windows", "linux"), default="auto")
     parser.add_argument("--skip-backend", action="store_true", help="Reuse dist/packaged-backend; intended for quick Flutter-only iterations.")
     parser.add_argument(
         "--codesign-identity",
@@ -156,6 +156,15 @@ def main() -> int:
         print(f"- Native macOS launcher: {runner_executable}")
 
     backend_destination = copy_backend(backend_source, app_bundle, target)
+    if target == "linux":
+        if shutil.which("xvfb-run") is None:
+            raise RuntimeError("Linux desktop smoke testing requires xvfb-run; install the xvfb package.")
+        run([
+            "xvfb-run", "-a", sys.executable,
+            str(ROOT / "scripts" / "smoke_test_linux_desktop.py"),
+            str(app_bundle),
+        ], cwd=ROOT)
+
     binary_name = "ai-research-backend.exe" if target == "windows" else "ai-research-backend"
     if not (backend_destination / binary_name).is_file():
         raise RuntimeError("The backend sidecar executable was not copied into the desktop app bundle.")

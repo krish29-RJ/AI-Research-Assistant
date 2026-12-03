@@ -4,9 +4,13 @@
 
 The desktop application contains three app-owned local pieces:
 
-1. Flutter native desktop UI.
+1. Flutter native desktop UI. The packaged app launches directly into this GUI and does not open or require a web browser.
 2. A frozen PyInstaller one-folder FastAPI backend sidecar.
 3. A standalone CPython 3.13.18 bootstrap runtime used only when the user explicitly installs local SearXNG and its private dependencies.
+
+The PDF Library is part of the native Flutter interface. It uses the local PDF API for listing, searching, uploading and deleting managed PDFs; confirmation and status feedback are rendered by Flutter. The OS file picker handles PDF selection and report-save dialogs. Opening a stored PDF uses its local file path and the operating system's default PDF viewer.
+
+The separate `ui/index.html` page is retained for legacy browser-based development and QA only. It is served only from the explicit `/dev` route when a developer runs the API server. It is not embedded in or used by the packaged Flutter app; browser-native prompts, alerts, downloads and print behavior in that page do not apply to the native desktop application.
 
 Ollama itself and large AI model files are not copied into the application installer. The app detects/reuses a user's local Ollama installation and model store or offers the user-controlled Ollama installer handoff and model manager. SearXNG source is downloaded and installed locally after explicit approval; it is never hosted by this project.
 
@@ -35,12 +39,25 @@ In a macOS `.app`, the sidecar folder is placed at `Contents/Resources/backend`.
 
 ## Reproducible pins
 
-- PyInstaller: `6.22.3` (`requirements-build.lock`)
-- Standalone CPython: `3.13.18`, Astral `python-build-standalone` release `20261026`
-- Per-OS/architecture runtime archive names and SHA-256 digests: `packaging/python-runtime.json`
-- Flutter: `3.50.1` stable
-- Python runtime dependencies: `pyproject.toml`
+- Python dependency locks target Python 3.13 and include hashes for supported distribution files.
+- Runtime and development dependencies: `requirements-dev.lock`, generated from `pyproject.toml` and its `dev` extra.
+- PyInstaller and its complete platform-aware dependency closure: `requirements-build.lock`, generated from `requirements-build.in`.
+- Lock generation: `uv 0.13.12`, using universal resolution so Windows-only and macOS-only dependencies remain guarded by environment markers in the same lock files.
+- Editable project build backend: `setuptools==84.2.1` in `pyproject.toml`; it is also pinned in the development lock for `--no-build-isolation` installs.
+- Standalone CPython: `3.13.18`, Astral `python-build-standalone` release `20261026`.
+- Per-OS/architecture runtime archive names and SHA-256 digests: `packaging/python-runtime.json`.
+- Flutter: `3.50.1` stable.
 - CI build-host Python: latest available patch in the Python 3.13 series (`actions/setup-python` uses the `3.13` semver selector). This interpreter runs tests and PyInstaller only; the distributable still downloads and verifies the separately pinned CPython `3.13.18` archive for each target OS/architecture.
+
+Regenerate both Python locks from the repository root after changing dependencies:
+
+```bash
+python -m pip install uv==0.13.12
+uv pip compile --universal --python-version 3.13 --generate-hashes --extra dev --no-emit-package ai-research-tools -o requirements-dev.lock pyproject.toml
+uv pip compile --universal --python-version 3.13 --generate-hashes -o requirements-build.lock requirements-build.in
+```
+
+The universal locks cover Windows, macOS and Linux markers while resolving the supported Python 3.13 environment. Do not update a dependency range or PyInstaller version without regenerating the corresponding lock and running the clean-environment install checks.
 
 The build script downloads the platform-matched standalone Python archive from the official `astral-sh/python-build-standalone` release, validates its SHA-256 digest before extraction, and verifies that its Python and pip commands run. It safely extracts archive members and materializes only internal symlinks as files/directories; it rejects traversal and links that escape the archive root.
 
@@ -49,17 +66,19 @@ PyInstaller is not a cross-compiler. Build each OS on a native runner or machine
 ## Local build prerequisites
 
 - Python 3.13.18 for the build environment.
-- Install project runtime dependencies and PyInstaller:
+- Install the hash-checked Python runtime, development and packaging dependencies, then install the project in editable mode using the already pinned build backend:
 
   ```bash
-  python -m pip install -e '.[dev]'
-  python -m pip install -r requirements-build.lock
+  python -m pip install --upgrade pip==26.3
+  python -m pip install --require-hashes -r requirements-dev.lock
+  python -m pip install --require-hashes -r requirements-build.lock
+  python -m pip install --no-deps --no-build-isolation -e .
   ```
 
 - Flutter 3.50.1 stable and platform build tools.
 - macOS: Xcode and CocoaPods as needed by Flutter plugins.
 - Windows build machine: Visual Studio 2022 with Desktop development with C++ workload and a Windows SDK. **End-user prerequisite:** the supported Microsoft Visual C++ v14 Redistributable (x64) must be installed. The ZIP does not silently install system prerequisites. See [Microsoft's latest supported downloads](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist).
-- Linux build machine: clang, CMake, Ninja, pkg-config, GTK 3 development headers and a C++ standard library. **End-user runtime dependencies:** at minimum, the Flutter Linux guide lists `libgtk-3-0`, `libblkid1` and `liblzma5` as common packages; other shared libraries can vary by distribution. Check the built executable with `ldd` on the target distro. See [Flutter's Linux deployment guidance](https://docs.flutter.dev/platform-integration/linux/building).
+- Linux build machine: clang, CMake, Ninja, pkg-config, GTK 3 development headers, a C++ standard library, `libgles2`, `libgl1-mesa-dri`, `xvfb` and `xdotool`. Xvfb and xdotool are used only for the headless packaged-app smoke test. **End-user runtime dependencies:** at minimum, the Flutter Linux guide lists `libgtk-3-0`, `libblkid1` and `liblzma5` as common packages; this application also requires the GLESv2 runtime library (`libGLESv2.so.2`, provided by Ubuntu 24.04's `libgles2` package). Other shared libraries can vary by distribution. Check the Flutter shared library and built executable with `ldd` on the target distro. See [Flutter's Linux deployment guidance](https://docs.flutter.dev/platform-integration/linux/building).
 
 Run the native build on the current OS:
 
@@ -67,7 +86,7 @@ Run the native build on the current OS:
 python scripts/build_desktop.py
 ```
 
-The build script first creates `dist/packaged-backend`, downloads/verifies the bundled Python runtime, runs a packaged-backend smoke test, builds the Flutter release app, copies the backend into the app bundle, and creates an archive in `dist/releases/`. It then runs `scripts/verify_desktop_package.py` against the final archive. The verifier checks the launcher/backend/Python files, executable permissions on macOS/Linux, safe archive member and symlink paths, and the embedded target/Python/PyInstaller metadata. It writes a sibling `.manifest.json` containing the package size and SHA-256 digest.
+The build script first creates `dist/packaged-backend`, downloads/verifies the bundled Python runtime, runs a packaged-backend smoke test, builds the Flutter release app, and copies the backend into the app bundle. On Linux it also runs `scripts/smoke_test_linux_desktop.py` under `xvfb-run`: the test checks Flutter shared-library dependencies, launches the real packaged window, waits for the bundled backend health endpoint, closes the window, and verifies that the backend releases its loopback port. The build then creates an archive in `dist/releases/` and runs `scripts/verify_desktop_package.py` against the final archive. The verifier checks the launcher/backend/Python files, executable permissions on macOS/Linux, safe archive member and symlink paths, and the embedded target/Python/PyInstaller metadata. It writes a sibling `.manifest.json` containing the package size and SHA-256 digest.
 
 To build/test only the Python sidecar:
 
@@ -84,25 +103,34 @@ The `--skip-backend` option on `build_desktop.py` is only for quick Flutter UI i
 
 ## macOS signing and notarization
 
-The local macOS archive defaults to ad-hoc signing (`-`) when no Developer ID certificate is configured. To produce a signed and notarized public release, configure an Apple Developer ID Application identity and `notarytool` keychain profile:
-
-```bash
-export APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)"
-export APPLE_NOTARY_PROFILE="AC_NOTARY"
-python scripts/build_desktop.py --platform macos
-```
-
-`build_desktop.py` enables hardened runtime (`--options runtime --timestamp`) when a Developer ID identity is set, submits the archive with `xcrun notarytool submit --wait`, staples the ticket to the `.app`, and re-archives the stapled bundle. Apple credentials and signing identities must never be committed to the repository or workflow source.
+The local macOS archive is ad-hoc signed after the backend sidecar is copied into the `.app` bundle. This is for development/testing only. It is not notarized and is not ready for unrestricted Gatekeeper distribution. The unique bundle identifier `io.github.krish29rj.aiResearchAssistant` is now configured. Before public distribution, the owner must configure an Apple Developer ID Application signing identity, hardened runtime, secure timestamp, notarization credentials and stapling. Apple credentials and signing identities must never be committed to the repository or workflow source.
 
 The current release entitlements enable the sandbox plus network client/server access for the app-owned loopback backend and internet search/installer traffic. Validate those entitlements with the actual distribution signature before release.
 
+## Local validation snapshot (December 3, 2026)
+
+The current local working tree has been checked on an Apple Silicon Mac:
+
+- Python regression suite: **328 passed**, with one existing Starlette/httpx deprecation warning.
+- Flutter: Dart formatting check passed (**21 Dart files unchanged**), `flutter analyze` reported no issues, and all **18 Flutter tests passed**. The native PDF Library API and widget tests cover toolbar navigation, listing, searching, in-app delete confirmation, cancellation, deletion and refresh.
+- macOS ARM64: the backend was rebuilt with PyInstaller 6.22.3, the packaged-backend smoke test passed, Flutter produced the release app, `lipo` verified the ARM64 launcher, `codesign --verify --deep --strict` passed, and the final ZIP passed `verify_desktop_package.py`. The rebuilt archive is 102,983,452 bytes and has SHA-256 `fc55440ec1c7807e7779660fe17b7a1e83b1f2848b2f95ac31267184891b7314`.
+- The packaged backend smoke test verifies that `/` is informational and `/dev` is the explicit legacy browser-QA route. The packaged backend also passed an isolated API end-to-end run covering PDF upload/index/library access and deletion, cached-passage eviction, Offline planning and research with page citations, automatic history, claim verification, Markdown/HTML/PDF exports, settings persistence, invalid-input handling and cleanup.
+- Live application-path tests on the Mac completed Offline, Online academic (arXiv/Crossref) and Hybrid research with the installed Ollama model. Hybrid combined local PDF evidence with external academic records. The isolated app-data profile intentionally kept SearXNG disabled for these research-mode runs, so Online used the expected academic-provider fallback in that test profile. A separate fresh-install test of the pinned SearXNG component and a live general-web search is recorded below.
+- A headless Chromium run exercised all five browser pages, PDF-library search/selection and the Delete flow (dismiss confirmation preserves the PDF; accepting confirmation removes the card, file and metadata), plan preview, full Offline, Online and Hybrid research runs, history search/open, all three export downloads, settings/toggle/save and About. Online used the expected academic-provider fallback because SearXNG was disabled in the test profile. It reported no uncaught JavaScript errors or HTTP 5xx responses.
+- A real macOS parent/child-process test confirmed the backend reports parent supervision, shuts down after its owning parent exits, and releases its loopback port. A separate isolated app-data test confirmed reports, settings and uploaded-PDF metadata remain available after a backend restart.
+- The bundled Flutter executable was launched locally and its backend became ready with parent-process supervision enabled.
+- In a separate isolated temporary app-data root, the live SearXNG installer downloaded the pinned 6,742,158-byte source archive, created its isolated environment, installed dependencies and passed the SearXNG/Waitress import preflight. The manager reported installation complete and API online. A real `ResearchClient` JSON search returned three web results with no provider errors; one result had a low-quality acknowledgement-style snippet, confirming that result quality still needs filtering. The manager then restarted the service under its own process ownership, stopped that exact child, and verified that port 18888 was closed. No Docker or personal app data was used.
+- The Linux GUI smoke test is integrated into the Linux build script and Ubuntu workflow, but it has **not** been executed on this Mac. The current Windows, macOS Intel and Linux changes have not yet been validated on fresh native GitHub runners.
+
+The current verified ARM64 archive is `dist/releases/AI-Research-Assistant-macos-arm64.zip` (size: 102,983,452 bytes; SHA-256: `fc55440ec1c7807e7779660fe17b7a1e83b1f2848b2f95ac31267184891b7314`). Its sibling `.manifest.json` records `verified: true`, the `darwin-arm64` backend target, CPython 3.13.18 and PyInstaller 6.22.3. The app is ad-hoc signed for testing only; it is not notarized.
+
 ## Remaining release gates
 
-- Push the reviewed changes and run the native Windows, Linux, and Intel macOS CI jobs; then download and manually exercise those artifacts. This Apple Silicon Mac session cannot execute Windows, Linux, or native Intel binaries.
+- After the reviewed working tree is published, rerun the complete native GitHub Actions matrix (macOS ARM64, macOS Intel, Windows x64 and Linux x64). Download and manually exercise the Windows/Linux artifacts; this Mac session cannot execute those binaries.
 - Confirm the Windows end-user Visual C++ Redistributable prerequisite and Linux GTK/system-library dependencies on clean target machines.
-- Bundle identifiers have been updated from `com.example.*` to `io.github.krish29rj.*` across macOS, Linux, Windows, and Android configurations.
-- Exercise parent-process shutdown on each native OS to confirm that the backend exits when the UI is closed or crashes.
+- The macOS app now uses the unique bundle identifier `io.github.krish29rj.aiResearchAssistant`; the Flutter scaffold placeholder has been replaced. Change this only if the product identity changes, and keep the identifier consistent across Xcode targets and release metadata.
+- Parent-process shutdown was exercised on macOS using a real parent/child process; still verify the visible Flutter window-close path and repeat on Windows and Linux.
 - Test model/Ollama startup and SearXNG install/search on actual Windows and Linux devices.
-- Test upgrade, data preservation, process shutdown, package uninstall behavior, and storage cleanup without deleting user research history/models.
+- Isolated backend restart preserved test reports, settings and uploaded-PDF metadata. Still test installer upgrade/uninstall and storage cleanup on clean machines without deleting user research history/models.
 - Sign/notarize macOS using the owner's credentials; configure Windows signing if a signed installer is required.
 - Decide whether Linux distribution is a `.tar.gz`, `.deb`, AppImage or Flatpak. The initial deliverable is a relocatable Flutter bundle tarball, not a native distro package.

@@ -60,9 +60,48 @@ def test_assessment_route_returns_collected_local_result(monkeypatch):
         "privacy": {"network": "localhost only"},
     }
     monkeypatch.setattr(server, "collect_device_assessment", lambda: expected)
+    applied_policy = {
+        "ollama_context_tokens": 2048,
+        "max_parallel_local_jobs": 1,
+        "suggested_searxng_threads": 1,
+        "max_parallel_page_fetches": 1,
+    }
+    monkeypatch.setattr(server, "_effective_runtime_policy", applied_policy)
+    expected["compatibility"]["suggested_runtime_policy"] = applied_policy
     response = TestClient(server.app).get("/api/device-assessment")
     assert response.status_code == 200
     assert response.json() == expected
+
+
+def test_api_startup_applies_hardware_limits_to_both_ollama_clients_and_search(monkeypatch):
+    from api import server
+
+    monkeypatch.setattr(server, "_effective_runtime_policy", None)
+    expected_policy = {
+        "ollama_context_tokens": 4096,
+        "max_parallel_local_jobs": 1,
+        "suggested_searxng_threads": 2,
+        "max_parallel_page_fetches": 1,
+    }
+
+    def fake_apply_runtime_policy(**kwargs):
+        for client in kwargs["ollama_clients"]:
+            client.num_ctx = expected_policy["ollama_context_tokens"]
+        kwargs["searxng_runtime"].configure_worker_threads(
+            expected_policy["suggested_searxng_threads"]
+        )
+        return {
+            "compatibility": {"profile": "standard"},
+            "policy": expected_policy,
+        }
+
+    monkeypatch.setattr(server, "apply_runtime_policy", fake_apply_runtime_policy)
+    applied = server._apply_startup_runtime_policy()
+
+    assert applied == expected_policy
+    assert server.ollama.num_ctx == 4096
+    assert server.agent.llm.num_ctx == 4096
+    assert server.searxng_runtime.worker_threads == 2
 
 
 def test_benchmark_endpoint_refuses_to_download_uninstalled_model(monkeypatch):
@@ -96,8 +135,52 @@ def test_benchmark_request_bounds_generation_size():
 def test_runtime_policy_scales_down_for_low_memory_devices():
     ultra = assess_compatibility(_snapshot(total_gb=6, available_gb=3))["suggested_runtime_policy"]
     standard = assess_compatibility(_snapshot(total_gb=16, available_gb=8))["suggested_runtime_policy"]
+    constrained_standard = assess_compatibility(
+        _snapshot(total_gb=16, available_gb=6)
+    )["suggested_runtime_policy"]
+
     assert ultra["ollama_context_tokens"] < standard["ollama_context_tokens"]
     assert ultra["suggested_searxng_threads"] < standard["suggested_searxng_threads"]
+    assert constrained_standard["ollama_context_tokens"] == 4096
+    assert constrained_standard["suggested_searxng_threads"] == 2
+    assert standard["max_parallel_local_jobs"] == 1
+    assert standard["max_parallel_page_fetches"] == 1
+
+
+def test_runtime_policy_uses_safe_limits_when_available_memory_is_unknown():
+    policy = assess_compatibility(
+        _snapshot(total_gb=32, available_gb=0)
+    )["suggested_runtime_policy"]
+
+    assert policy["ollama_context_tokens"] == 2048
+    assert policy["suggested_searxng_threads"] == 1
+    assert policy["max_parallel_local_jobs"] == 1
+    assert policy["max_parallel_page_fetches"] == 1
+
+
+def test_apply_runtime_policy_configures_ollama_and_managed_search():
+    from core.device_assessment.service import apply_runtime_policy
+
+    class FakeOllama:
+        num_ctx = None
+
+    class FakeSearXNG:
+        worker_threads = None
+
+        def configure_worker_threads(self, count):
+            self.worker_threads = count
+
+    ollama = FakeOllama()
+    searxng = FakeSearXNG()
+    result = apply_runtime_policy(
+        snapshot=_snapshot(total_gb=16, available_gb=6),
+        ollama_clients=(ollama,),
+        searxng_runtime=searxng,
+    )
+
+    assert result["policy"]["ollama_context_tokens"] == 4096
+    assert ollama.num_ctx == 4096
+    assert searxng.worker_threads == 2
 
 
 def test_ollama_probe_refuses_non_local_hosts(monkeypatch):

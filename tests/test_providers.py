@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import pytest
 
 from research_tools.http import ToolFailure
-from research_tools.providers import (ArxivProvider, CrossrefProvider, TavilyProvider, normalize_doi, parse_arxiv, parse_crossref_item, parse_tavily_results)
+from research_tools.providers import (ArxivProvider, CrossrefProvider, TavilyProvider, clean, normalize_doi, parse_arxiv, parse_crossref_item, parse_tavily_results)
 
 
 def test_arxiv_metadata(fixture_dir):
@@ -68,6 +68,12 @@ def test_crossref_parser_preserves_work_type():
     paper = parse_crossref_item({"DOI": "10.1234/example", "title": ["Research figure"], "type": "component"})
     assert paper.item_type == "component"
 
+
+
+def test_clean_removes_html_markup_before_and_after_entity_decoding():
+    assert clean("&lt;p&gt;&lt;span&gt;Solar &amp;amp; storage&lt;/span&gt;&lt;/p&gt;") == "Solar & storage"
+    assert clean("<jats:p>Evidence with <jats:italic>emphasis</jats:italic>.</jats:p>") == "Evidence with emphasis ."
+    assert clean(None) == ""
 
 def test_normalize_doi_and_sparse_metadata():
     assert normalize_doi("https://doi.org/10.1234/ABC") == "10.1234/abc"
@@ -181,9 +187,9 @@ def test_searxng_provider_rejects_any_non_loopback_endpoint():
 
 
 def test_searxng_provider_defaults_port_to_18888():
-    from research_tools.providers import SearXNGProvider
-
-    provider = SearXNGProvider(object(), base_url="http://127.0.0.1")
+    provider = __import__("research_tools.providers", fromlist=["SearXNGProvider"]).SearXNGProvider(
+        object(), base_url="http://127.0.0.1"
+    )
     assert provider.base_url == "http://127.0.0.1:18888"
 
 
@@ -194,17 +200,20 @@ def test_crossref_search_skips_malformed_items_and_keeps_valid_records():
         "message": {
             "items": [
                 {"DOI": "10.1234/untitled", "title": []},
+                None,
                 {
                     "DOI": "10.1234/valid",
                     "title": ["Valid Crossref Paper"],
                     "published": {"date-parts": [[2025, None]]},
+                    "author": [None, {"given": "Ada", "family": "Lovelace"}],
                     "link": [{"content-type": "application/pdf; charset=utf-8", "URL": "https://example.org/valid.pdf"}],
                 },
             ]
         },
     }).encode()
-    papers = CrossrefProvider(http).search("valid", 2)
+    papers = CrossrefProvider(http).search("valid", 3)
     assert len(papers) == 1
     assert papers[0].doi == "10.1234/valid"
     assert papers[0].published == "2025"
+    assert papers[0].authors == ["Ada Lovelace"]
     assert papers[0].pdf_url == "https://example.org/valid.pdf"

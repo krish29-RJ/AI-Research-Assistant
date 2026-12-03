@@ -30,6 +30,14 @@ def test_ollama_client_fallback():
     assert "subtasks" in response or "literature" in response
 
 
+def test_ollama_client_defaults_to_standard_profile_model_and_honors_override(monkeypatch):
+    monkeypatch.delenv("OLLAMA_MODEL", raising=False)
+    assert OllamaClient().model == "qwen3.5:2b"
+
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen3.5:9b")
+    assert OllamaClient().model == "qwen3.5:9b"
+
+
 def test_planner_online_and_offline():
     llm = OllamaClient(base_url="http://localhost:99999")
     planner = ResearchPlanner(llm)
@@ -88,7 +96,7 @@ def test_autonomous_agent_offline_mac_mode():
 
 def test_autonomous_agent_retry_logic():
     agent = AutonomousResearchAgent()
-    # Keep the planner and retry test deterministic; do not invoke the local 9B model.
+    # Keep the planner and retry test deterministic; do not invoke a local model.
     agent.llm._is_online = False
     agent.client.search = Mock(return_value=ToolResult("empty"))
 
@@ -110,16 +118,22 @@ def test_autonomous_agent_retry_logic():
 def test_ollama_timeout_defaults_to_180_and_supports_overrides(monkeypatch):
     monkeypatch.delenv("OLLAMA_TIMEOUT_SEC", raising=False)
     monkeypatch.delenv("OLLAMA_NUM_PREDICT", raising=False)
+    monkeypatch.delenv("OLLAMA_NUM_CTX", raising=False)
     assert OllamaClient().timeout_sec == 180
     assert OllamaClient().num_predict == 1024
+    assert OllamaClient().num_ctx == 8192
 
     monkeypatch.setenv("OLLAMA_TIMEOUT_SEC", "240")
     monkeypatch.setenv("OLLAMA_NUM_PREDICT", "256")
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "4096")
     configured = OllamaClient()
     assert configured.timeout_sec == 240
     assert configured.num_predict == 256
+    assert configured.num_ctx == 4096
 
-    assert OllamaClient(timeout_sec=45).timeout_sec == 45
+    assert OllamaClient(timeout_sec=45, num_ctx=2048).num_ctx == 2048
+    with pytest.raises(ValueError, match="OLLAMA_NUM_CTX"):
+        OllamaClient(num_ctx=1024)
 
 
 def test_ollama_generate_sends_bounded_prediction_limit(monkeypatch):
@@ -151,6 +165,7 @@ def test_ollama_generate_sends_bounded_prediction_limit(monkeypatch):
     assert client.generate("Return JSON", json_format=True) == "ok"
     assert captured["payload"]["think"] is False
     assert captured["payload"]["options"]["num_predict"] == 1024
+    assert captured["payload"]["options"]["num_ctx"] == 8192
     assert captured["timeout"] == 90
 
 

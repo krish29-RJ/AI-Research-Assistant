@@ -21,9 +21,20 @@ def reserve_port() -> int:
         return int(server.getsockname()[1])
 
 
+DEVICE_ASSESSMENT_TIMEOUT_SECONDS = 30.0
+
+
 def get_json(url: str, timeout: float = 2.0):
     with urlopen(url, timeout=timeout) as response:
         return response.status, json.loads(response.read().decode("utf-8"))
+
+
+def get_device_assessment(base_url: str):
+    """Allow slow Windows PowerShell and local Ollama probes to finish."""
+    return get_json(
+        base_url + "/api/device-assessment",
+        timeout=DEVICE_ASSESSMENT_TIMEOUT_SECONDS,
+    )
 
 
 def main() -> int:
@@ -90,13 +101,19 @@ def main() -> int:
             assert status == 200 and homepage["service"] == "local-backend"
 
             with urlopen(base_url + "/", timeout=5) as response:
-                html = response.read(300_000).decode("utf-8", errors="replace")
-                assert response.status == 200 and "AI Research Assistant" in html
+                homepage = response.read(300_000).decode("utf-8", errors="replace")
+                assert response.status == 200 and "AI Research Assistant" in homepage
+                assert "This API page is not the desktop app." in homepage
+                assert "href='/dev'" in homepage
 
-            status, assessment = get_json(base_url + "/api/device-assessment", timeout=15.0)
+            with urlopen(base_url + "/dev", timeout=5) as response:
+                dev_ui = response.read(300_000).decode("utf-8", errors="replace")
+                assert response.status == 200 and 'id="pdfLibraryList"' in dev_ui
+
+            status, assessment = get_device_assessment(base_url)
             assert status == 200 and "hardware" in assessment
 
-            status, search_runtime = get_json(base_url + "/api/runtime/searxng", timeout=10.0)
+            status, search_runtime = get_json(base_url + "/api/runtime/searxng")
             assert status == 200
             assert search_runtime["base_url"].startswith("http://127.0.0.1:")
             assert search_runtime["bootstrap_python_available"] is True
@@ -147,7 +164,7 @@ def main() -> int:
 
     print("Packaged backend smoke test passed:")
     print("- Local liveness endpoint")
-    print("- Bundled UI resource")
+    print("- Informational API root and explicit legacy /dev browser-UI route")
     print("- Packaged certifi CA bundle for verified HTTPS downloads")
     print("- Hardware assessment endpoint")
     print("- Local SearXNG runtime sees bundled Python bootstrap")

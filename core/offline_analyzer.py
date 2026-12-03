@@ -8,6 +8,7 @@ import os
 import re
 import logging
 import hashlib
+import math
 from typing import List, Dict, Any, Optional
 from research_tools.pdf import extract_pdf
 from research_tools.models import Document, Chunk, ToolResult
@@ -29,9 +30,58 @@ class OfflinePDFAnalyzer:
     Runs entirely on-device without network access, using Ripunjay's page-level extraction
     to provide verifiable page citations and exact text offsets.
     """
-    def __init__(self):
+    def __init__(self, embedding_client=None):
         self.indexed_documents: Dict[str, Document] = {}
         self.indexed_chunks: List[Chunk] = []
+        self.embedding_client = embedding_client
+        self.chunk_embeddings: Dict[str, List[float]] = {}
+
+    @staticmethod
+    def _cosine_similarity(left: List[float], right: List[float]) -> float:
+        if not left or len(left) != len(right):
+            return -1.0
+        dot_product = sum(a * b for a, b in zip(left, right))
+        left_norm = math.sqrt(sum(value * value for value in left))
+        right_norm = math.sqrt(sum(value * value for value in right))
+        if left_norm == 0 or right_norm == 0:
+            return -1.0
+        return dot_product / (left_norm * right_norm)
+
+    def _index_embeddings(self, chunks: List[Chunk]) -> bool:
+        """Build local embeddings in small batches; never persist partial indexes."""
+        embed = getattr(self.embedding_client, "embed", None)
+        if not callable(embed) or not chunks:
+            return False
+
+        pending: Dict[str, List[float]] = {}
+        dimensions: Optional[int] = None
+        for start in range(0, len(chunks), 16):
+            batch = chunks[start:start + 16]
+            try:
+                vectors = embed([chunk.text for chunk in batch])
+            except Exception as exc:
+                logger.warning("Local PDF embedding failed; using keyword retrieval: %s", exc)
+                return False
+            if not isinstance(vectors, list) or len(vectors) != len(batch):
+                return False
+
+            for chunk, raw_vector in zip(batch, vectors):
+                if not isinstance(raw_vector, list) or not raw_vector:
+                    return False
+                try:
+                    vector = [float(value) for value in raw_vector]
+                except (TypeError, ValueError):
+                    return False
+                if not all(math.isfinite(value) for value in vector):
+                    return False
+                if dimensions is None:
+                    dimensions = len(vector)
+                elif len(vector) != dimensions:
+                    return False
+                pending[chunk.chunk_id] = vector
+
+        self.chunk_embeddings.update(pending)
+        return len(pending) == len(chunks)
 
     def index_pdf(self, file_path: str, paper_id: Optional[str] = None) -> Dict[str, Any]:
         """
@@ -60,12 +110,26 @@ class OfflinePDFAnalyzer:
         doc = result.document
         doc_id = doc.paper_id
         self.indexed_documents[doc_id] = doc
-        # Re-indexing the same document replaces its chunks instead of appending
-        # an identical copy to the in-memory index.
+        # Re-indexing replaces both passages and their vectors for this document.
+        previous_chunk_ids = {
+            chunk.chunk_id for chunk in self.indexed_chunks if chunk.paper_id == doc_id
+        }
+        for chunk_id in previous_chunk_ids:
+            self.chunk_embeddings.pop(chunk_id, None)
         self.indexed_chunks = [
             chunk for chunk in self.indexed_chunks if chunk.paper_id != doc_id
         ]
         self.indexed_chunks.extend(doc.chunks)
+
+        semantic_indexed = self._index_embeddings(doc.chunks)
+        warnings = list(result.warnings)
+        if not semantic_indexed:
+            embedding_model = getattr(self.embedding_client, "embedding_model", "all-minilm")
+            warnings.append(
+                f"Local semantic embeddings are unavailable ({embedding_model}). "
+                f"Install the model with 'ollama pull {embedding_model}' and restart the app; "
+                "keyword retrieval will be used until then."
+            )
 
         return {
             "success": True,
@@ -75,15 +139,43 @@ class OfflinePDFAnalyzer:
             "sha256": doc.sha256,
             "page_count": doc.page_count,
             "chunks_indexed": len(doc.chunks),
-            "warnings": result.warnings
+            "retrieval_mode": "semantic" if semantic_indexed else "keyword",
+            "warnings": warnings
         }
+
+    def remove_pdf(self, file_path: str) -> int:
+        """Remove one file's cached document and chunks from the in-memory index."""
+        target_path = os.path.normcase(
+            os.path.realpath(os.path.abspath(os.path.expanduser(file_path)))
+        )
+        document_ids = {
+            document_id
+            for document_id, document in self.indexed_documents.items()
+            if os.path.normcase(os.path.realpath(document.path)) == target_path
+        }
+        if not document_ids:
+            return 0
+
+        removed_chunk_ids = {
+            chunk.chunk_id for chunk in self.indexed_chunks if chunk.paper_id in document_ids
+        }
+        for document_id in document_ids:
+            self.indexed_documents.pop(document_id, None)
+        self.indexed_chunks = [
+            chunk for chunk in self.indexed_chunks
+            if chunk.paper_id not in document_ids
+        ]
+        for chunk_id in removed_chunk_ids:
+            self.chunk_embeddings.pop(chunk_id, None)
+        return len(document_ids)
 
     def clear(self) -> None:
         """Clear the in-memory index before starting an isolated research run."""
         self.indexed_documents.clear()
         self.indexed_chunks.clear()
+        self.chunk_embeddings.clear()
 
-    def search_offline(self, query: str, top_k: int = 4) -> List[Evidence]:
+    def search_offline(self, query: str, top_k: int = 8) -> List[Evidence]:
         """
         Retrieve relevant passages only. No-match queries return no evidence;
         unrelated introductory chunks are never substituted for relevance.
@@ -112,6 +204,60 @@ class OfflinePDFAnalyzer:
         primary_stems, synonym_map = expand_query_stems(raw_tokens)
         if not primary_stems:
             return []
+
+        # Prefer vector similarity when every indexed passage has a local
+        # embedding. If the model is missing or returns invalid data, retain the
+        # exact-term path below as a deterministic and privacy-preserving fallback.
+        embed = getattr(self.embedding_client, "embed", None)
+        if callable(embed) and len(self.chunk_embeddings) == len(self.indexed_chunks):
+            try:
+                query_vectors = embed([query])
+            except Exception as exc:
+                logger.warning("Local PDF query embedding failed; using keyword retrieval: %s", exc)
+                query_vectors = None
+            if isinstance(query_vectors, list) and len(query_vectors) == 1:
+                query_vector = query_vectors[0]
+                if isinstance(query_vector, list) and query_vector:
+                    semantic_matches = []
+                    seen_semantic_passages = set()
+                    for chunk in self.indexed_chunks:
+                        text = clean_evidence_excerpt(re.sub(r"\s+", " ", chunk.text).strip())
+                        if not is_substantive_evidence(text):
+                            continue
+                        identity = (chunk.paper_id, chunk.page_number, text.casefold())
+                        if not text or identity in seen_semantic_passages:
+                            continue
+                        seen_semantic_passages.add(identity)
+                        similarity = self._cosine_similarity(
+                            query_vector, self.chunk_embeddings[chunk.chunk_id]
+                        )
+                        if similarity >= 0.20:
+                            semantic_matches.append((similarity, chunk))
+
+                    semantic_matches.sort(
+                        key=lambda item: (item[0], -item[1].page_number), reverse=True
+                    )
+                    if semantic_matches:
+                        evidence_list: List[Evidence] = []
+                        for score, chunk in semantic_matches[:top_k]:
+                            doc = self.indexed_documents.get(chunk.paper_id)
+                            filename = os.path.basename(doc.path) if doc else chunk.paper_id
+                            excerpt = clean_evidence_excerpt(chunk.text.strip())
+                            excerpt = excerpt[:900] + ("…" if len(excerpt) > 900 else "")
+                            stable_key = hashlib.sha256(
+                                f"{chunk.paper_id}:{chunk.chunk_id}".encode("utf-8")
+                            ).hexdigest()[:16]
+                            evidence_list.append(Evidence(
+                                id=f"offline_{stable_key}",
+                                source_title=filename,
+                                source_type="local_pdf",
+                                citation=f"{filename}, Page {chunk.page_number} (Label: {chunk.page_label})",
+                                excerpt=excerpt,
+                                page_number=chunk.page_number,
+                                page_label=chunk.page_label,
+                                relevance_score=round(max(0.0, min(score, 1.0)), 2)
+                            ))
+                        return evidence_list
 
         scored_chunks = []
         seen_passages = set()

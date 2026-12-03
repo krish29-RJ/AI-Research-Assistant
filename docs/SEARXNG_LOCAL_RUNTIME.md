@@ -4,7 +4,7 @@
 
 SearXNG is a per-user desktop component. It runs on the same computer as the Flutter app, Python backend, Ollama model runtime, research history and private PDFs. The app accepts only a local HTTP loopback address (`localhost`, `127.0.0.1` or `::1`). It does not connect to a hosted/shared SearXNG service, bind SearXNG to a LAN/public interface, use a cloud application backend, or send private PDF files or research-history records to a search provider.
 
-Online search still requires an internet connection: SearXNG sends the search query to external search engines from the user's computer. In Hybrid Mode, that query can be derived from an uploaded PDF's topic, so terms from the document may appear in the external query even though the PDF file itself remains local. Avoid online search for sensitive document phrases; use Offline mode when no external query should be made. Engine availability, rate limits, bot protection, network access and result quality depend on upstream services. Search result snippets are not full-page extraction and are not peer-review evidence.
+Online search still requires an internet connection: SearXNG sends the Online Mode search query to external search engines from the user's computer. Hybrid Mode does not use SearXNG; it sends search terms from the user's research question and, when needed, a short topic extracted from the uploaded PDF to the external academic providers arXiv and Crossref. Before every Hybrid run, the application requires explicit user approval for that transfer. The PDF file, full text and local evidence passages are not sent to those academic providers. Use Offline Mode when no document-derived information should leave the computer. Engine availability, rate limits, bot protection, network access and result quality depend on upstream services. Search result snippets are not full-page extraction and are not peer-review evidence.
 
 ## Pinned component and local installation
 
@@ -91,24 +91,30 @@ The UI can inspect status, explicitly approve installation, start the local proc
 
 This application intentionally avoids Docker as an end-user requirement and does not silently substitute a hosted service. It therefore uses Waitress as an experimental no-admin native route and must not claim official SearXNG cross-platform support from this code alone.
 
-Verified in this development session:
+Verified in this development session on macOS Apple Silicon:
 
-- existing local SearXNG source + venv + Waitress on macOS
-- manager launch of the existing source/venv on loopback
-- SearXNG homepage returns HTTP 200
-- the local research client queries JSON search and maps three results successfully
-- manager stops the exact app-owned process and confirms the port is closed
-- mocked installer tests cover pinned archive intake, source extraction, venv staging, dependency command, import check and generated settings
+- the actual installer downloaded the pinned 6,742,158-byte SearXNG source archive into an isolated temporary app-data root, safely extracted it, created a private virtual environment, installed the pinned dependencies and passed the SearXNG/Waitress import preflight
+- the runtime manager reported the fresh component installed and its API online; the SearXNG homepage returned HTTP 200
+- the local research client issued a real JSON search through `SearXNGProvider` and mapped three results successfully with zero provider errors; one result contained a low-quality acknowledgement-style snippet, so search-result snippet quality remains a limitation
+- a second manager instance correctly recognized the pre-existing user service without claiming ownership; lifecycle validation then restarted the service under the owning manager, stopped that exact child process and confirmed the loopback port was closed
+- the run used no Docker and did not access the user's normal app-data directory or personal research files
+- mocked installer tests also cover pinned archive intake, source extraction, venv staging, dependency command, import check and generated settings
 
 Not yet verified:
 
-- actual installer downloading/installing a fresh SearXNG component into the app data folder (the installer itself is tested with a fake archive; the live run reused the prior prototype)
 - physical Windows or Linux startup, pip installation, search, shutdown, and upgrade/recovery
 - Python and dependency wheel availability on all target architectures, particularly Windows ARM64 and Linux ARM64
 - whether Waitress is appropriate for a public release on every target OS
 
-These are release-gating tests. A successful macOS prototype does not establish Windows/Linux compatibility or upstream support.
+These remain release-gating tests. Successful macOS validation does not establish Windows/Linux compatibility or upstream support.
 
 ### Secure download certificates
 
 The installer keeps HTTPS certificate verification enabled. It uses an explicitly configured `SSL_CERT_FILE`/`PIP_CERT` bundle when supplied, otherwise the maintained `certifi` CA bundle packaged with the backend. The same bundle is passed to pip and the local SearXNG child process; the installer never disables TLS verification or changes system-wide certificate settings.
+
+
+### Installer shutdown and completion states
+
+The installer runs in a managed non-daemon thread. Backend shutdown requests cancellation, terminates any active installer subprocess, waits for the installer to clean up staged files, and then stops only the SearXNG service owned by this application. Component promotion is transactional: if a later promotion step fails, only paths created by that installation attempt are removed. Existing user files are not overwritten or deleted.
+
+Installation and service startup are reported separately. `completed` means the component is installed and the service started; `service_start_failed` means the component is installed but its service did not start; `installed_not_started` means shutdown skipped service startup after installation completed.

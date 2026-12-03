@@ -152,6 +152,12 @@ polarity. These are heuristic retrieval/verification safeguards, not peer
 review or proof of scientific validity. Crossref DOI registration alone does
 not imply that a record is peer reviewed.
 
+## Hybrid privacy consent
+
+The `POST /api/research/run` request accepts `hybrid_external_search_approved`, which defaults to `false`. A Hybrid run is rejected unless this field is explicitly `true`; the research agent enforces the same requirement for direct Python callers. The approval applies to one run only and is not saved as a persistent preference. The `POST /api/research/plan` preview remains local and does not contact external academic providers.
+
+Hybrid Mode sends search terms from the user's question and, when the question is generic, a short topic extracted from the uploaded PDF to the external academic providers arXiv and Crossref. The PDF file, full document text and local evidence passages are not included in those provider requests. The native Flutter UI and legacy browser UI show a per-run confirmation. CLI users can approve interactively or pass `--approve-hybrid-external-search` after reviewing the disclosure. Without approval, no Hybrid research run is executed and no external academic search is made.
+
 ## General web search (Online Mode)
 
 Online Mode uses the user's own local SearXNG service for general web search,

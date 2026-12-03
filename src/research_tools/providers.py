@@ -16,7 +16,9 @@ ARXIV = "{http://arxiv.org/schemas/atom}"
 
 
 def clean(value):
-    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", value or "")).split())
+    decoded = html.unescape(value or "")
+    without_markup = re.sub(r"<[^>]+>", " ", decoded)
+    return " ".join(html.unescape(without_markup).split())
 
 
 def normalize_doi(value):
@@ -42,7 +44,10 @@ def parse_arxiv(payload):
             raise ToolFailure("invalid_response", "arXiv entry lacks an ID or title", "arxiv")
         pdf = next((link.get("href") for link in entry.findall(ATOM + "link")
                     if link.get("type") == "application/pdf" or link.get("title") == "pdf"), None)
-        authors = [name for a in entry.findall(ATOM + "author") if (name := clean(a.findtext(ATOM + "name")))]
+        authors = [
+            name for author in entry.findall(ATOM + "author")
+            if (name := clean(author.findtext(ATOM + "name")))
+        ]
         published = (entry.findtext(ATOM + "published") or "").strip() or None
         papers.append(Paper(
             paper_id="arxiv:" + url.split("/abs/")[-1], title=title,
@@ -60,32 +65,55 @@ def parse_arxiv(payload):
 def parse_crossref_item(item):
     if not isinstance(item, dict):
         raise ValueError("Crossref item must be a mapping")
+
     doi = normalize_doi(item.get("DOI"))
-    titles = item.get("title") or []
-    title = clean(titles[0]) if titles else ""
+    titles = item.get("title")
+    title = clean(titles[0]) if isinstance(titles, (list, tuple)) and titles else ""
     if not doi or not title:
         raise ValueError("Crossref item lacks DOI or title")
+
     date = None
     for key in ("published", "published-print", "published-online", "issued"):
-        parts = (item.get(key) or {}).get("date-parts") or []
-        if parts and parts[0]:
-            numeric_parts = [p for p in parts[0] if isinstance(p, int)]
-            if numeric_parts:
-                date = "-".join(str(p) if i == 0 else f"{p:02d}" for i, p in enumerate(numeric_parts))
+        date_record = item.get(key)
+        if not isinstance(date_record, dict):
+            continue
+        date_parts = date_record.get("date-parts")
+        if not isinstance(date_parts, list) or not date_parts or not isinstance(date_parts[0], list):
+            continue
+        components = []
+        for component in date_parts[0][:3]:
+            if not isinstance(component, int) or isinstance(component, bool):
                 break
-    authors = [
-        name for a in (item.get("author") or [])
-        if isinstance(a, dict)
-        and (name := clean(" ".join(filter(None, [a.get("given"), a.get("family")]))) or clean(a.get("name")))
-    ]
-    pdf = next((
-        link.get("URL") for link in (item.get("link") or [])
-        if isinstance(link, dict)
-        and (link.get("content-type") or "").split(";")[0].strip().lower() == "application/pdf"
-        and link.get("URL")
-    ), None)
-    journal_list = item.get("container-title") or []
-    journal = clean(journal_list[0]) if journal_list else ""
+            components.append(component)
+        if components:
+            date = "-".join(str(value) if index == 0 else f"{value:02d}"
+                            for index, value in enumerate(components))
+            break
+
+    authors = []
+    raw_authors = item.get("author")
+    if isinstance(raw_authors, list):
+        for author in raw_authors:
+            if not isinstance(author, dict):
+                continue
+            name = clean(" ".join(filter(None, [author.get("given"), author.get("family")])))
+            name = name or clean(author.get("name"))
+            if name:
+                authors.append(name)
+
+    pdf = None
+    raw_links = item.get("link")
+    if isinstance(raw_links, list):
+        pdf = next((
+            link.get("URL") for link in raw_links
+            if isinstance(link, dict)
+            and isinstance(link.get("content-type"), str)
+            and link["content-type"].split(";", 1)[0].strip().lower() == "application/pdf"
+            and isinstance(link.get("URL"), str) and link["URL"].strip()
+        ), None)
+
+    journals = item.get("container-title")
+    journal = clean(journals[0]) if isinstance(journals, (list, tuple)) and journals else None
     return Paper("doi:" + doi, title, authors, date, "crossref",
                  item.get("URL") or "https://doi.org/" + doi, doi,
                  clean(item.get("abstract")) or None, pdf, journal or None, item.get("type"))
@@ -130,6 +158,7 @@ class CrossrefProvider:
             try:
                 papers.append(parse_crossref_item(item))
             except (KeyError, ValueError, TypeError, AttributeError):
+                # One malformed provider item must not discard valid records in the same response.
                 continue
         return papers
 
