@@ -251,19 +251,60 @@ class BackendProcessService {
     return await candidate.exists() ? candidate.path : null;
   }
 
-  Future<Directory?> _findDevelopmentProjectRoot() async {
-    var directory = (_searchRoot ?? Directory.current).absolute;
-    for (var depth = 0; depth < 9; depth++) {
-      final apiFile = File(
-          '${directory.path}${Platform.pathSeparator}api${Platform.pathSeparator}server.py');
-      final metadataFile =
-          File('${directory.path}${Platform.pathSeparator}pyproject.toml');
-      if (await apiFile.exists() && await metadataFile.exists()) {
-        return directory;
+  Future<Directory?> _findDevelopmentProjectRoot() {
+    return locateDevelopmentProjectRoot(
+      searchRoot: _searchRoot,
+      workingDirectoryHint: Platform.environment['PWD'],
+      currentDirectory: Directory.current,
+    );
+  }
+
+  /// Find the source checkout when running a sandboxed macOS debug app.
+  ///
+  /// macOS can change an app's process working directory to its container, but
+  /// Flutter preserves the launch directory in the PWD environment variable.
+  /// Validate that hint using project marker files and fall back to the actual
+  /// current directory when PWD is missing or stale.
+  static Future<Directory?> locateDevelopmentProjectRoot({
+    Directory? searchRoot,
+    String? workingDirectoryHint,
+    Directory? currentDirectory,
+  }) async {
+    final startingDirectories = <Directory>[];
+    if (searchRoot != null) {
+      startingDirectories.add(searchRoot.absolute);
+    } else {
+      final hintedPath = workingDirectoryHint?.trim();
+      if (hintedPath != null && hintedPath.isNotEmpty) {
+        startingDirectories.add(Directory(hintedPath).absolute);
       }
-      final parent = directory.parent;
-      if (parent.path == directory.path) break;
-      directory = parent;
+      final current = (currentDirectory ?? Directory.current).absolute;
+      if (!startingDirectories.any((item) => item.path == current.path)) {
+        startingDirectories.add(current);
+      }
+    }
+
+    final visitedPaths = <String>{};
+    for (final start in startingDirectories) {
+      var directory = start;
+      for (var depth = 0; depth < 9; depth++) {
+        if (visitedPaths.add(directory.path)) {
+          final apiFile = File(
+            '${directory.path}${Platform.pathSeparator}api'
+            '${Platform.pathSeparator}server.py',
+          );
+          final metadataFile = File(
+            '${directory.path}${Platform.pathSeparator}pyproject.toml',
+          );
+          if (await apiFile.exists() && await metadataFile.exists()) {
+            return directory;
+          }
+        }
+
+        final parent = directory.parent;
+        if (parent.path == directory.path) break;
+        directory = parent;
+      }
     }
     return null;
   }

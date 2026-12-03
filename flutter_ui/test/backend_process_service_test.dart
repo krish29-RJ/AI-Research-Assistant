@@ -5,6 +5,83 @@ import 'package:http/http.dart' as http;
 import 'package:ai_research_assistant/services/backend_process_service.dart';
 
 void main() {
+  test(
+      'finds the project from PWD when macOS changes the app working directory',
+      () async {
+    final temporary = await Directory.systemTemp.createTemp(
+      'ara-development-root-test-',
+    );
+    try {
+      final projectRoot = Directory(
+        '${temporary.path}${Platform.pathSeparator}project',
+      );
+      final flutterDirectory = Directory(
+        '${projectRoot.path}${Platform.pathSeparator}flutter_ui',
+      );
+      final sandboxDirectory = Directory(
+        '${temporary.path}${Platform.pathSeparator}app-container',
+      );
+      await Directory(
+        '${projectRoot.path}${Platform.pathSeparator}api',
+      ).create(recursive: true);
+      await flutterDirectory.create(recursive: true);
+      await sandboxDirectory.create(recursive: true);
+      await File(
+        '${projectRoot.path}${Platform.pathSeparator}api'
+        '${Platform.pathSeparator}server.py',
+      ).writeAsString('# test marker');
+      await File(
+        '${projectRoot.path}${Platform.pathSeparator}pyproject.toml',
+      ).writeAsString('[project]\nname = "test-project"\n');
+
+      final discovered =
+          await BackendProcessService.locateDevelopmentProjectRoot(
+        workingDirectoryHint: flutterDirectory.path,
+        currentDirectory: sandboxDirectory,
+      );
+
+      expect(discovered?.path, projectRoot.absolute.path);
+    } finally {
+      await temporary.delete(recursive: true);
+    }
+  });
+
+  test('falls back to the current directory when PWD is stale', () async {
+    final temporary = await Directory.systemTemp.createTemp(
+      'ara-development-root-fallback-test-',
+    );
+    try {
+      final projectRoot = Directory(
+        '${temporary.path}${Platform.pathSeparator}project',
+      );
+      final flutterDirectory = Directory(
+        '${projectRoot.path}${Platform.pathSeparator}flutter_ui',
+      );
+      await Directory(
+        '${projectRoot.path}${Platform.pathSeparator}api',
+      ).create(recursive: true);
+      await flutterDirectory.create(recursive: true);
+      await File(
+        '${projectRoot.path}${Platform.pathSeparator}api'
+        '${Platform.pathSeparator}server.py',
+      ).writeAsString('# test marker');
+      await File(
+        '${projectRoot.path}${Platform.pathSeparator}pyproject.toml',
+      ).writeAsString('[project]\nname = "test-project"\n');
+
+      final discovered =
+          await BackendProcessService.locateDevelopmentProjectRoot(
+        workingDirectoryHint:
+            '${temporary.path}${Platform.pathSeparator}missing',
+        currentDirectory: flutterDirectory,
+      );
+
+      expect(discovered?.path, projectRoot.absolute.path);
+    } finally {
+      await temporary.delete(recursive: true);
+    }
+  });
+
   test('starts the backend locally and stops the child process', () async {
     final current = Directory.current.absolute;
     final projectRoot =
