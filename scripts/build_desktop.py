@@ -26,8 +26,9 @@ def native_platform() -> str:
 
 
 def run(command: list[str], *, cwd: Path) -> None:
-    print("+", " ".join(command), flush=True)
-    subprocess.run(command, cwd=cwd, check=True)
+    resolved = [shutil.which(command[0]) or command[0], *command[1:]]
+    print("+", " ".join(resolved), flush=True)
+    subprocess.run(resolved, cwd=cwd, check=True)
 
 
 def copy_backend(backend_source: Path, app_bundle: Path, target: str) -> Path:
