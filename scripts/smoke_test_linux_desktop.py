@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import ctypes.util
 import json
 import os
 import shutil
@@ -39,6 +40,30 @@ def _parent_pid_from_status(status_text: str) -> int | None:
     return None
 
 
+def _process_matches_executable(
+    process_executable: Path,
+    arguments: list[str],
+    expected_executable: Path,
+) -> bool:
+    """Match an executable even when an emulator fronts the Linux process."""
+    try:
+        if os.path.samefile(process_executable, expected_executable):
+            return True
+    except OSError:
+        # /proc/<pid>/exe can point to an emulator (for example, Rosetta) or
+        # disappear while a short-lived process exits. Check the invoked path
+        # below, while the caller still verifies the parent PID and port.
+        pass
+
+    if not arguments:
+        return False
+    try:
+        invoked_executable = Path(arguments[0]).resolve(strict=True)
+        return invoked_executable == expected_executable.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return False
+
+
 def _find_backend_port(backend_executable: Path, *, expected_parent_pid: int) -> int | None:
     """Find the exact backend child owned by this Flutter process."""
     proc_root = Path("/proc")
@@ -50,14 +75,13 @@ def _find_backend_port(backend_executable: Path, *, expected_parent_pid: int) ->
         if not entry.name.isdigit():
             continue
         try:
-            process_executable = entry / "exe"
-            if not os.path.samefile(process_executable, backend_executable):
-                continue
             process_status = (entry / "status").read_text(encoding="utf-8", errors="replace")
             if _parent_pid_from_status(process_status) != expected_parent_pid:
                 continue
             raw_arguments = (entry / "cmdline").read_bytes()
             arguments = [part.decode("utf-8", errors="replace") for part in raw_arguments.split(b"\0") if part]
+            if not _process_matches_executable(entry / "exe", arguments, backend_executable):
+                continue
             port = _backend_port_from_arguments(arguments)
             if port is not None:
                 return port
@@ -141,6 +165,76 @@ def _window_ids() -> list[str]:
     if result.returncode not in (0, 1):
         raise RuntimeError(f"xdotool could not inspect the Flutter window: {result.stderr.strip()}")
     return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
+class _XClientMessageEvent(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_int),
+        ("serial", ctypes.c_ulong),
+        ("send_event", ctypes.c_int),
+        ("display", ctypes.c_void_p),
+        ("window", ctypes.c_ulong),
+        ("message_type", ctypes.c_ulong),
+        ("format", ctypes.c_int),
+        ("data", ctypes.c_long * 5),
+    ]
+
+
+class _XEvent(ctypes.Union):
+    _fields_ = [
+        ("type", ctypes.c_int),
+        ("xclient", _XClientMessageEvent),
+        ("pad", ctypes.c_long * 24),
+    ]
+
+
+def _request_window_close(window_id: int) -> None:
+    """Send the ICCCM WM_DELETE_WINDOW request without destroying the X11 window."""
+    library_name = ctypes.util.find_library("X11")
+    if not library_name:
+        raise RuntimeError("Could not find the X11 client library to request a graceful window close.")
+
+    x11 = ctypes.CDLL(library_name)
+    x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+    x11.XInternAtom.restype = ctypes.c_ulong
+    x11.XSendEvent.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_ulong,
+        ctypes.c_int,
+        ctypes.c_long,
+        ctypes.POINTER(_XEvent),
+    ]
+    x11.XSendEvent.restype = ctypes.c_int
+    x11.XFlush.argtypes = [ctypes.c_void_p]
+    x11.XFlush.restype = ctypes.c_int
+    x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    x11.XCloseDisplay.restype = ctypes.c_int
+
+    display = x11.XOpenDisplay(None)
+    if not display:
+        raise RuntimeError("Could not connect to the X11 display to request a graceful window close.")
+
+    try:
+        wm_protocols = x11.XInternAtom(display, b"WM_PROTOCOLS", 0)
+        wm_delete_window = x11.XInternAtom(display, b"WM_DELETE_WINDOW", 0)
+        event = _XEvent()
+        client_message = event.xclient
+        client_message.type = 33  # ClientMessage
+        client_message.send_event = 1
+        client_message.display = display
+        client_message.window = window_id
+        client_message.message_type = wm_protocols
+        client_message.format = 32
+        client_message.data[0] = wm_delete_window
+        client_message.data[1] = 0  # CurrentTime
+
+        if not x11.XSendEvent(display, window_id, 0, 0, ctypes.byref(event)):
+            raise RuntimeError(f"X11 rejected the graceful close request for window {window_id}.")
+        x11.XFlush(display)
+    finally:
+        x11.XCloseDisplay(display)
 
 
 def _visible_window_details() -> list[str]:
@@ -300,6 +394,11 @@ def main() -> int:
                         f"Backend log:\n{logs[-6000:]}"
                     )
 
+                # The first-launch screen performs several sequential local
+                # status requests after the backend health endpoint is ready.
+                # Let those requests complete before exercising the shutdown path.
+                time.sleep(2)
+
                 windows = _window_ids()
                 if not windows:
                     try:
@@ -313,17 +412,7 @@ def main() -> int:
                         "Visible X11 windows:\n"
                         + ("\n".join(visible_windows) or "(none detected)")
                     )
-                close_result = subprocess.run(
-                    ["xdotool", "windowclose", windows[0]],
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                )
-                if close_result.returncode != 0:
-                    raise RuntimeError(
-                        f"Could not send a window-close event: {close_result.stderr.strip()}"
-                    )
+                _request_window_close(int(windows[0]))
 
                 try:
                     process.wait(timeout=15)

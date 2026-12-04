@@ -159,6 +159,30 @@ def package_artifact(app_bundle: Path, target: str, architecture: str) -> Path:
     return output
 
 
+def linux_smoke_test_command(app_bundle: Path) -> list[str]:
+    """Run the Linux GUI smoke test with a D-Bus session inside Xvfb."""
+    xvfb_run = shutil.which("xvfb-run")
+    if xvfb_run is None:
+        raise RuntimeError("Linux desktop smoke testing requires xvfb-run; install xvfb.")
+    dbus_run_session = shutil.which("dbus-run-session")
+    if dbus_run_session is None:
+        raise RuntimeError(
+            "Linux desktop smoke testing requires dbus-run-session; install dbus-daemon."
+        )
+
+    # Start Xvfb first so DISPLAY is inherited by the D-Bus session daemon and
+    # its activated GTK accessibility services.
+    return [
+        xvfb_run,
+        "-a",
+        dbus_run_session,
+        "--",
+        sys.executable,
+        str(ROOT / "scripts" / "smoke_test_linux_desktop.py"),
+        str(app_bundle),
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("auto", "macos", "windows", "linux"), default="auto")
@@ -212,13 +236,7 @@ def main() -> int:
 
     backend_destination = copy_backend(backend_source, app_bundle, target)
     if target == "linux":
-        if shutil.which("xvfb-run") is None:
-            raise RuntimeError("Linux desktop smoke testing requires xvfb-run; install the xvfb package.")
-        run([
-            "xvfb-run", "-a", sys.executable,
-            str(ROOT / "scripts" / "smoke_test_linux_desktop.py"),
-            str(app_bundle),
-        ], cwd=ROOT)
+        run(linux_smoke_test_command(app_bundle), cwd=ROOT)
 
     binary_name = "ai-research-backend.exe" if target == "windows" else "ai-research-backend"
     if not (backend_destination / binary_name).is_file():

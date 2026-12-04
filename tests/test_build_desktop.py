@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -163,3 +164,52 @@ def test_debug_entitlements_have_no_duplicate_keys() -> None:
     entitlements = plistlib.loads(contents.encode("utf-8"))
     assert entitlements["com.apple.security.network.client"] is True
     assert entitlements["com.apple.security.network.server"] is True
+
+
+def test_linux_smoke_test_runs_dbus_session_inside_xvfb(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paths = {
+        "dbus-run-session": "/usr/bin/dbus-run-session",
+        "xvfb-run": "/usr/bin/xvfb-run",
+    }
+    monkeypatch.setattr(build_desktop.shutil, "which", lambda name: paths.get(name))
+
+    app_bundle = tmp_path / "bundle"
+    command = build_desktop.linux_smoke_test_command(app_bundle)
+
+    assert command[:5] == [
+        "/usr/bin/xvfb-run",
+        "-a",
+        "/usr/bin/dbus-run-session",
+        "--",
+        sys.executable,
+    ]
+    assert command[-2:] == [
+        str(build_desktop.ROOT / "scripts" / "smoke_test_linux_desktop.py"),
+        str(app_bundle),
+    ]
+
+
+def test_linux_smoke_test_requires_dbus_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        build_desktop.shutil, "which",
+        lambda name: "/usr/bin/xvfb-run" if name == "xvfb-run" else None,
+    )
+
+    with pytest.raises(RuntimeError, match="requires dbus-run-session"):
+        build_desktop.linux_smoke_test_command(tmp_path / "bundle")
+
+
+def test_linux_smoke_test_requires_xvfb(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        build_desktop.shutil, "which",
+        lambda name: "/usr/bin/dbus-run-session" if name == "dbus-run-session" else None,
+    )
+
+    with pytest.raises(RuntimeError, match="requires xvfb-run"):
+        build_desktop.linux_smoke_test_command(tmp_path / "bundle")
