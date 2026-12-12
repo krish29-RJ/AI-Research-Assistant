@@ -219,6 +219,31 @@ def test_pdf_library_supports_search_and_reports_legacy_uploads(
     assert listed.json()["items"][0]["filename"] == f"Imported PDF ({file_id[:8]})"
 
 
+def test_pdf_upload_cleans_up_when_indexing_raises_unexpected_error(
+    tmp_path, monkeypatch, sample_pdf
+):
+    upload_dir = tmp_path / "uploads"
+    metadata_dir = tmp_path / "upload_metadata"
+    monkeypatch.setattr(server, "UPLOAD_DIR", upload_dir)
+    monkeypatch.setattr(server, "UPLOAD_METADATA_DIR", metadata_dir)
+
+    def fail_indexing(_file_path):
+        raise RuntimeError("simulated indexing failure")
+
+    monkeypatch.setattr(server, "_index_uploaded_pdf", fail_indexing)
+    response = client.post(
+        "/api/research/upload-pdf",
+        files={"file": ("failure-case.pdf", sample_pdf.read_bytes(), "application/pdf")},
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == (
+        "The uploaded PDF could not be processed. No upload was retained."
+    )
+    assert list(upload_dir.glob("*")) == []
+    assert list(metadata_dir.glob("*")) == []
+
+
 def test_pdf_upload_writes_original_filename_metadata(tmp_path, monkeypatch, sample_pdf):
     upload_dir = tmp_path / "uploads"
     metadata_dir = tmp_path / "upload_metadata"

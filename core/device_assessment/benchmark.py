@@ -25,13 +25,20 @@ def benchmark_local_model(model_name: str, num_predict: int = 32) -> dict[str, A
 
     payload = {
         "model": model_name,
-        "prompt": "In one short sentence, explain why researchers cite sources.",
+        "prompt": "Reply with exactly: BENCHMARK_OK",
         "stream": False,
+        # Thinking tokens can consume a small benchmark's entire token budget.
+        # Disable thinking so this test measures usable response generation.
+        "think": False,
         "options": {"num_predict": num_predict, "num_ctx": 2048, "temperature": 0},
     }
     started = time.perf_counter()
     result = _request_json("/api/generate", method="POST", payload=payload, timeout=180.0)
     elapsed = time.perf_counter() - started
+    response_text = result.get("response")
+    if not isinstance(response_text, str) or not response_text.strip():
+        raise OllamaProbeError("Ollama completed the benchmark without returning response text.")
+
     eval_count = int(result.get("eval_count") or 0)
     eval_duration_ns = int(result.get("eval_duration") or 0)
     tokens_per_second = (eval_count / (eval_duration_ns / 1_000_000_000)) if eval_duration_ns > 0 else None

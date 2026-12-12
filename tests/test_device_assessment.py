@@ -202,6 +202,7 @@ def test_benchmark_uses_only_an_installed_model_and_reports_speed(monkeypatch):
         if path == "/api/tags":
             return {"models": [{"name": "qwen3.5:0.8b"}]}
         return {
+            "response": "BENCHMARK_OK",
             "prompt_eval_count": 12,
             "eval_count": 32,
             "eval_duration": 2_000_000_000,
@@ -213,6 +214,7 @@ def test_benchmark_uses_only_an_installed_model_and_reports_speed(monkeypatch):
     assert result["tokens_per_second"] == 16.0
     assert [call[0] for call in calls] == ["/api/tags", "/api/generate"]
     assert calls[1][2]["stream"] is False
+    assert calls[1][2]["think"] is False
 
 
 def test_model_recommendations_require_download_and_temporary_disk_space():
@@ -258,3 +260,47 @@ def test_runtime_liveness_endpoint_is_independent_of_ollama():
         "service": "local-backend",
         "parent_process_supervision": False,
     }
+
+
+def test_benchmark_disables_thinking_and_requires_response_text(monkeypatch):
+    from core.device_assessment import benchmark
+
+    calls = []
+
+    def fake_request(path, method="GET", payload=None, timeout=1.5):
+        calls.append((path, method, payload))
+        if path == "/api/tags":
+            return {"models": [{"name": "qwen3.5:9b"}]}
+        return {
+            "response": "BENCHMARK_OK",
+            "prompt_eval_count": 8,
+            "eval_count": 3,
+            "eval_duration": 1_000_000_000,
+            "load_duration": 100_000_000,
+        }
+
+    monkeypatch.setattr(benchmark, "_request_json", fake_request)
+    result = benchmark.benchmark_local_model("qwen3.5:9b", num_predict=32)
+    assert result["generated_tokens"] == 3
+    assert calls[1][2]["think"] is False
+    assert calls[1][2]["prompt"] == "Reply with exactly: BENCHMARK_OK"
+
+
+def test_benchmark_rejects_empty_model_response(monkeypatch):
+    import pytest
+    from core.device_assessment import benchmark
+    from core.device_assessment.ollama_probe import OllamaProbeError
+
+    def fake_request(path, method="GET", payload=None, timeout=1.5):
+        if path == "/api/tags":
+            return {"models": [{"name": "qwen3.5:9b"}]}
+        return {
+            "response": "",
+            "thinking": "The model used its token budget thinking.",
+            "eval_count": 32,
+            "eval_duration": 1_000_000_000,
+        }
+
+    monkeypatch.setattr(benchmark, "_request_json", fake_request)
+    with pytest.raises(OllamaProbeError, match="without returning response text"):
+        benchmark.benchmark_local_model("qwen3.5:9b", num_predict=32)
