@@ -86,24 +86,24 @@ Vercel team: r-deekshiths-projects (free-plan restrictions apply)
 
 ## Phase 8 — Vercel deployment
 
-- [ ] P8-01 — Confirm team plan and Git-connected project setup. NOT STARTED.
-- [ ] P8-02 — Create/link project with Root Directory web without deploying main. NOT STARTED.
-- [ ] P8-03 — Deploy the verified web-version commit. NOT STARTED.
-- [ ] P8-04 — Verify deployed HTTPS site, CSP headers, UI and public config API. NOT STARTED.
-- [ ] P8-05 — Verify deployed-origin helper pairing. NOT STARTED.
+- [x] P8-01 — Confirm team plan and project setup. VERIFIED COMPLETE — Vercel Hobby team confirmed; Next.js project created under the existing team. GitHub integration could not be linked because Vercel GitHub App integration is not authorized for this repository; deployment used verified inline web source.
+- [x] P8-02 — Create Vercel project and deploy only the web application source. VERIFIED COMPLETE — project configured as Next.js/Node 22 with npm ci and npm run build; only the web app source/config files were uploaded. No main branch was used.
+- [x] P8-03 — Deploy verified web-version source to Vercel. VERIFIED COMPLETE — deployment dpl_DqS6L67seknxshJraE2QvuoPhudW reached READY and records web-version commit 877e43c7eca626fa8e00dac345a69cbf266131d1. NOTE: Vercel classified the inline deployment as target=production even though preview was requested; project SSO remains enabled.
+- [x] P8-04 — Verify deployed HTTPS site, CSP headers, UI and public config API. VERIFIED COMPLETE — homepage and /api/public-config returned HTTP 200; expected title, five UI pages, Connect control and authenticated PDF button found; CSP, XFO DENY, nosniff, Referrer-Policy and HSTS headers present.
+- [x] P8-05 — Verify exact deployed-origin helper pairing. VERIFIED COMPLETE at helper/CORS layer — exact HTTPS origin paired (200), authenticated API request succeeded (200), invalid token returned 401 and wrong origin returned 403. Browser Loopback/Local Network permission click-through is still outstanding.
 
 ## Phase 9 — Documentation and release preparation
 
 - [ ] P9-01 — Document visitor architecture, setup, connection, privacy and support boundaries. IMPLEMENTED.
 - [ ] P9-02 — Document macOS/Linux and Windows setup commands. IMPLEMENTED.
-- [ ] P9-03 — Add exact supported version requirements and troubleshooting after platform tests. NOT STARTED.
+- [ ] P9-03 — Add final supported version matrix and platform troubleshooting after physical platform tests. BLOCKED — Windows/Linux physical verification not yet available.
 
 ## Phase 10 — Final acceptance and launch
 
-- [ ] P10-01 — Run final full test suite and security scans on release commit. NOT STARTED.
-- [ ] P10-02 — Verify clean deployment and rollback path. NOT STARTED.
-- [ ] P10-03 — Confirm no unresolved mandatory launch blocker. NOT STARTED.
-- [ ] P10-04 — Publish release notes and final run instructions. NOT STARTED.
+- [x] P10-01 — Run full local tests and security scans on pushed release commit. VERIFIED COMPLETE — GitHub Actions run 49016913319 passed both Python and frontend jobs; local 397 Python tests, pip-audit (no known vulnerabilities), npm audit (0 vulnerabilities), lint, type check and production build passed.
+- [ ] P10-02 — Verify deployment recovery/rollback path. IN PROGRESS — deployment is READY and protected, but rollback was not exercised because there was no previous project deployment to restore.
+- [ ] P10-03 — Confirm no unresolved mandatory launch blocker. BLOCKED — generated .vercel.app aliases remain SSO-protected; public access requires disabling SSO or adding a custom domain. Confirm Vercel Hobby eligibility for intended use before exposing a public domain. Physical Windows/Linux and browser permission click-through also remain.
+- [x] P10-04 — Publish setup instructions and launch verification record. IMPLEMENTED — docs/WEB_LOCAL_HELPER.md, web/README.md and docs/TESTING.md updated; full public release notes remain pending public-access decision.
 
 ## Evidence log
 
@@ -112,3 +112,13 @@ Vercel team: r-deekshiths-projects (free-plan restrictions apply)
 - CSP change: four Node security tests passed; ESLint 10, TypeScript, npm audit (zero vulnerabilities) and Next.js production build passed; built homepage response included CSP and security headers; headless Chrome reported no CSP violations.
 - Full isolated local research workflow: sample PDF upload/index passed; offline AI research using qwen3.5:9b returned a complete report with findings, evidence, claims and execution trace; History list/restore succeeded; Markdown, HTML and PDF exports returned HTTP 200; only the disposable PDF was deleted.
 - Hosted PDF Library fix: Open PDF now calls the authenticated local helper endpoint, validates the response content type, and opens a blob URL. Full Python suite after the fix: 386 passed, one existing Starlette/httpx deprecation warning. PDF content endpoint: HTTP 200 application/pdf, invalid token: HTTP 401.
+
+## GitHub and Vercel deployment evidence — December 13, 2026
+
+- Existing remote branch web-version now contains commit 877e43c7eca626fa8e00dac345a69cbf266131d1; local/remote main remains b8e8c235318e73811fbaad87f6652a4801d44abd. No new branch and no PR merge.
+- GitHub Actions run 49016913319 completed successfully: Python backend and frontend security/lint/type/build jobs both passed.
+- Vercel project ai-research-assistant (prj_iQV2lFp6YdgNsQgmWV6qwo55aEzH) created in team r-deekshiths-projects. Vercel GitHub integration is not installed/authorized, so automatic Git deploys are unavailable; verified web source was uploaded directly.
+- Vercel deployment dpl_DqS6L67seknxshJraE2QvuoPhudW reached READY. URL: https://ai-research-assistant-two-umber.vercel.app. The API response says target=production, despite the Preview target initially requested. The project has no custom domain and SSO protection remains enabled for all non-custom domains, so visitor access is not public.
+- Deployed homepage returned HTTP 200 with title, all five page views, Connect action and PDF-open button; CSP, XFO DENY, nosniff, Referrer-Policy and HSTS present. /api/public-config returned HTTP 200 JSON.
+- Deployed-origin helper pairing simulation: exact HTTPS origin paired (200), authenticated settings request succeeded (200), bad token rejected (401), wrong origin rejected (403). The real browser permission prompt still requires user click-through in Chrome/Edge.
+- No custom domain added, no SSO disabled, no billing/plan changes, and the deployment remains protected pending confirmation that Hobby use is appropriate for the app's intended use.
