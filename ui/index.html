@@ -57,6 +57,32 @@
     color: var(--text-muted);
   }
 
+  .web-edition-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.8rem;
+    margin: 0 0 1.2rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid #bfdbfe;
+    border-radius: 11px;
+    background: #eff6ff;
+    color: #1e3a8a;
+    font-size: 0.84rem;
+    line-height: 1.5;
+  }
+  .web-edition-label {
+    flex: 0 0 auto;
+    padding: 0.2rem 0.42rem;
+    border-radius: 6px;
+    background: #dbeafe;
+    color: #1d4ed8;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+  }
+  .web-edition-notice strong { display: block; margin-bottom: 0.15rem; }
+  .web-edition-notice p { margin: 0; color: #334155; }
+
   .status-badge {
     font-size: 0.8rem;
     padding: 0.3rem 0.65rem;
@@ -827,7 +853,7 @@
 <header>
   <div>
     <div class="brand-title">AI Research Assistant</div>
-    <div class="brand-subtitle">Autonomous Academic Paper Retrieval, Verification, and Reporting</div>
+    <div class="brand-subtitle">Web edition of the desktop application · Academic research and reporting</div>
   </div>
   <div class="header-status-group">
     <div id="connectorStatus" class="status-badge" role="status" aria-live="polite">Connector: Checking...</div>
@@ -881,6 +907,13 @@
     <div class="sidebar-footer">Local-first research workspace<br>Runs on this computer</div>
   </aside>
   <main class="app-main" id="appMain">
+    <aside class="web-edition-notice" role="note" aria-label="About the web edition">
+      <span class="web-edition-label" aria-hidden="true">WEB</span>
+      <div>
+        <strong>This is the web edition of the AI Research Assistant desktop app.</strong>
+        <p>The website interface is hosted on Vercel. The Local Helper connects it to the Python research engine, Ollama (local AI) and SearXNG (local web search) running on your computer. Your PDFs, settings and research history stay on your computer. Keep the Local Helper running while using this website.</p>
+      </div>
+    </aside>
     <section class="page-view is-active" id="page-research" data-page-view="research">
   <section class="workspace-intro" aria-label="Research workspace introduction">
     <div>
@@ -1027,12 +1060,12 @@
       <div class="page-heading">
         <div class="page-eyebrow">Application</div>
         <h1>Settings</h1>
-        <p>Manage local AI models, research behaviour and the local web-search service. Preferences are saved on this computer.</p>
+        <p>Manage local AI models, research behaviour and the local web-search service. These checks and controls operate on the computer running the Local Helper; they do not manage services hosted on Vercel.</p>
       </div>
       <div class="card">
         <form id="appSettingsForm">
           <h2 style="margin-top:0; font-size:1rem;">Local AI model manager</h2>
-          <p class="settings-help">Choose an installed, approved Ollama model. Recommendations use this computer's available memory and storage.</p>
+          <p class="settings-help">Choose an installed, approved Ollama model. Recommendations use this computer's available memory and storage. The status check and model controls connect to Ollama running on this computer through the Local Helper; Ollama is not hosted on Vercel.</p>
           <div class="service-status" style="margin-top:0.8rem;">
             <span id="ollamaRuntimeBadge" class="badge">Checking Ollama…</span>
             <span id="ollamaRuntimeText" class="settings-status-text" role="status">Checking the local Ollama service.</span>
@@ -1078,6 +1111,7 @@
           <span class="searxng-toggle-state" id="searxngToggleState">Disabled</span>
         </button>
         <p class="settings-help">When disabled, Online and Hybrid research skip general web searches but continue using academic sources such as arXiv and Crossref. An installed SearXNG service starts automatically whenever this setting is enabled. Save preferences to apply your change. Hybrid runs separately require your approval because search terms from the question or a topic extracted from the PDF may be sent to arXiv and Crossref.</p>
+        <p class="settings-help">The status check and Install, Start and Stop controls below manage the SearXNG instance on the computer running the Local Helper. SearXNG runs locally, not on Vercel. Online search also requires an internet connection to reach external sources.</p>
         <div class="service-status" style="margin-top:0.9rem;">
           <span id="searxngRuntimeBadge" class="badge">Checking SearXNG…</span>
           <span id="searxngRuntimeText" class="settings-status-text" role="status">Checking the local search service.</span>
@@ -1101,10 +1135,12 @@
         <div class="page-eyebrow">Application</div>
         <h1>About AI Research Assistant</h1>
         <p>A local-first research workspace for exploring academic literature, analyzing private PDFs and producing evidence-linked reports.</p>
-        <p class="history-empty">Public web interface · Local research engine runs on your computer</p>
+        <p class="history-empty">Web edition of the desktop application · Public website interface with a local research engine</p>
       </div>
       <div class="about-grid">
         <div class="card about-card about-card-wide">
+          <h2>Web and desktop editions</h2>
+          <p>This website is the web edition of the AI Research Assistant desktop application. It keeps the desktop project's local-first research workflow while providing a browser-based interface. Vercel serves the website; the Local Helper connects the browser to the Python research engine and local services on your computer.</p>
           <h2>What this application does</h2>
           <p>AI Research Assistant breaks a research question into focused subtasks, retrieves public web and academic sources, analyzes local PDFs, checks evidence linked to claims and produces structured reports. Offline PDF research can run locally without sending private documents to a hosted AI service.</p>
         </div>
