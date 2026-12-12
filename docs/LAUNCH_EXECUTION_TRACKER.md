@@ -74,15 +74,15 @@ Vercel team: r-deekshiths-projects (free-plan restrictions apply)
 
 ## Phase 6 — Continuous integration
 
-- [x] P6-01 — Add web-only GitHub Actions workflow on web-version. IMPLEMENTED and YAML-parsed locally; workflow includes Python pip-audit and npm audit. Remote job results remain pending after push.
-- [ ] P6-02 — Verify GitHub Actions backend and frontend jobs pass on pushed commit. NOT STARTED.
+- [x] P6-01 — Add web-only GitHub Actions workflow on web-version. VERIFIED COMPLETE — YAML parsed and workflow is active on the existing branch.
+- [x] P6-02 — Verify GitHub Actions backend and frontend jobs pass on pushed commit. VERIFIED COMPLETE — both jobs passed in run 49017752510.
 
 ## Phase 7 — GitHub migration
 
 - [x] P7-01 — Remove incompatible cloud-private web entrypoint files from web-version. IMPLEMENTED locally — four incompatible cloud backend files are deleted in the candidate; verify in release commit.
-- [ ] P7-02 — Commit reviewed website/helper files to existing web-version. IN PROGRESS — staged candidate contains the explicit 41-file web-only set.
-- [ ] P7-03 — Push only to existing web-version; confirm main unchanged. NOT STARTED.
-- [ ] P7-04 — Confirm workflow checks and remote tree contents. NOT STARTED.
+- [x] P7-02 — Commit reviewed website/helper files to existing web-version. VERIFIED COMPLETE — web implementation commit 877e43c was pushed.
+- [x] P7-03 — Push only to existing web-version; confirm main unchanged. VERIFIED COMPLETE — current remote web-version is d0a1f1e; main remains b8e8c23.
+- [x] P7-04 — Confirm workflow checks and remote tree contents. VERIFIED COMPLETE — web CI passed on d0a1f1e and remote tree contains the new web implementation.
 
 ## Phase 8 — Vercel deployment
 
@@ -102,7 +102,7 @@ Vercel team: r-deekshiths-projects (free-plan restrictions apply)
 
 - [x] P10-01 — Run full local tests and security scans on pushed release commit. VERIFIED COMPLETE — GitHub Actions run 49016913319 passed both Python and frontend jobs; local 397 Python tests, pip-audit (no known vulnerabilities), npm audit (0 vulnerabilities), lint, type check and production build passed.
 - [ ] P10-02 — Verify deployment recovery/rollback path. IN PROGRESS — deployment is READY and protected, but rollback was not exercised because there was no previous project deployment to restore.
-- [ ] P10-03 — Confirm no unresolved mandatory launch blocker. BLOCKED — generated .vercel.app aliases remain SSO-protected; public access requires disabling SSO or adding a custom domain. Confirm Vercel Hobby eligibility for intended use before exposing a public domain. Physical Windows/Linux and browser permission click-through also remain.
+- [ ] P10-03 — Confirm no unresolved mandatory launch blocker. IN PROGRESS — the educational non-commercial college project is publicly accessible on Vercel Hobby. Remaining release checks: physical Windows/Linux validation, a real browser Loopback/Local Network permission click-through, public release notes and final rollback/recovery exercise.
 - [x] P10-04 — Publish setup instructions and launch verification record. IMPLEMENTED — docs/WEB_LOCAL_HELPER.md, web/README.md and docs/TESTING.md updated; full public release notes remain pending public-access decision.
 
 ## Evidence log
@@ -118,7 +118,17 @@ Vercel team: r-deekshiths-projects (free-plan restrictions apply)
 - Existing remote branch web-version now contains commit 877e43c7eca626fa8e00dac345a69cbf266131d1; local/remote main remains b8e8c235318e73811fbaad87f6652a4801d44abd. No new branch and no PR merge.
 - GitHub Actions run 49016913319 completed successfully: Python backend and frontend security/lint/type/build jobs both passed.
 - Vercel project ai-research-assistant (prj_iQV2lFp6YdgNsQgmWV6qwo55aEzH) created in team r-deekshiths-projects. Vercel GitHub integration is not installed/authorized, so automatic Git deploys are unavailable; verified web source was uploaded directly.
-- Vercel deployment dpl_DqS6L67seknxshJraE2QvuoPhudW reached READY. URL: https://ai-research-assistant-two-umber.vercel.app. The API response says target=production, despite the Preview target initially requested. The project has no custom domain and SSO protection remains enabled for all non-custom domains, so visitor access is not public.
+- Vercel deployment dpl_DqS6L67seknxshJraE2QvuoPhudW reached READY. URL: https://ai-research-assistant-two-umber.vercel.app. The API response says target=production, despite the Preview target initially requested. The project has no custom domain and SSO protection was subsequently disabled after the user confirmed this is a non-commercial college project; the generated website domain is now publicly accessible.
 - Deployed homepage returned HTTP 200 with title, all five page views, Connect action and PDF-open button; CSP, XFO DENY, nosniff, Referrer-Policy and HSTS present. /api/public-config returned HTTP 200 JSON.
 - Deployed-origin helper pairing simulation: exact HTTPS origin paired (200), authenticated settings request succeeded (200), bad token rejected (401), wrong origin rejected (403). The real browser permission prompt still requires user click-through in Chrome/Edge.
-- No custom domain added, no SSO disabled, no billing/plan changes, and the deployment remains protected pending confirmation that Hobby use is appropriate for the app's intended use.
+- No custom domain or billing/plan changes. SSO was disabled only after the user confirmed educational/non-commercial use; the deployment is publicly accessible.
+
+
+## Public access confirmation — December 13, 2026
+
+- The user confirmed this is a college project. The Vercel Hobby plan allows personal/non-commercial use; current Vercel terms restrict Hobby to non-commercial personal use.
+- Disabled only project Vercel Authentication/SSO protection. Password protection and Trusted IP restrictions remain disabled; no billing or plan changes were made.
+- Verified project settings show ssoProtection.enabled=false and the existing deployment remains READY.
+- Unauthenticated direct curl follows the root redirect (HTTP 307 to /index.html) and receives HTTP 200 with the actual AI Research Assistant HTML. The title, five page views, Connect action, CSP, HSTS, X-Frame-Options DENY and nosniff headers are present.
+- Public URL: https://ai-research-assistant-two-umber.vercel.app
+- Hobby usage remains non-commercial only. If the project is later monetized or used for financial gain, reassess Vercel plan eligibility first.
