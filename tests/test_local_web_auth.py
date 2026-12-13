@@ -248,3 +248,34 @@ def test_local_connector_pair_rejects_non_loopback_host(monkeypatch):
     )
 
     assert response.status_code == 403
+
+
+def test_local_helper_allows_private_network_preflight_for_approved_origin():
+    client = TestClient(server.app, base_url="http://127.0.0.1")
+    response = client.options(
+        "/api/runtime/health",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Private-Network": "true",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert response.headers["access-control-allow-private-network"] == "true"
+
+
+def test_local_helper_rejects_private_network_preflight_from_unapproved_origin():
+    client = TestClient(server.app, base_url="http://127.0.0.1")
+    response = client.options(
+        "/api/runtime/health",
+        headers={
+            "Origin": "https://untrusted.example",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Private-Network": "true",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "access-control-allow-origin" not in response.headers

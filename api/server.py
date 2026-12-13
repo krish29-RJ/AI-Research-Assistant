@@ -158,6 +158,10 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization", "X-Local-Auth", "X-AI-Research-Site-Origin"],
+    # The HTTPS web edition calls its loopback-only helper. Modern Chromium
+    # sends Access-Control-Request-Private-Network on that preflight; allow it
+    # only for the explicit origins above (the launcher narrows this to one site).
+    allow_private_network=True,
 )
 
 # Public web visitors connect to this loopback-only helper from the browser.
