@@ -1,0 +1,84 @@
+name: Web CI
+
+on:
+  push:
+    branches: [web-version]
+    paths:
+      - "api/**"
+      - "core/**"
+      - "runtime/**"
+      - "scripts/**"
+      - "src/**"
+      - "tests/**"
+      - "ui/**"
+      - "web/**"
+      - "docs/**"
+      - "pyproject.toml"
+      - "requirements-dev.lock"
+      - ".github/workflows/web-ci.yml"
+  pull_request:
+    branches: [web-version]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Python backend and regression tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-dev.lock
+      - name: Install locked dependencies
+        run: |
+          python -m pip install --require-hashes -r requirements-dev.lock
+          python -m pip install --no-deps --no-build-isolation -e .
+      - name: Check dependency consistency
+        run: python -m pip check
+      - name: Audit Python dependencies
+        run: |
+          python -m pip install pip-audit==2.10.1
+          python -m pip_audit -r requirements-dev.lock
+      - name: Compile Python modules
+        run: python -m compileall -q api core runtime scripts src main.py
+      - name: Run full backend tests
+        run: python -m pytest -q
+
+  frontend:
+    name: Next.js security, lint, type and build checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Test Content Security Policy
+        run: npm run test:security
+      - name: Run ESLint
+        run: npm run lint
+      - name: Run TypeScript
+        run: npx tsc --noEmit
+      - name: Audit npm dependencies
+        run: npm audit --audit-level=moderate
+      - name: Build production website
+        run: npm run build
