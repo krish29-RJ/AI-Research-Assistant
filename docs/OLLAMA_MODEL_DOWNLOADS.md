@@ -33,7 +33,7 @@ An installed exact tag is reused and is never downloaded a second time. The proc
 
 1. `GET /api/runtime/models` reads installed model tags and returns the catalogue, storage path, free disk, available memory and profile eligibility.
 2. The user chooses a model from the device-eligible recommendations.
-3. Flutter displays an approval dialog with estimated download size, minimum RAM/disk requirements, available storage and privacy details.
+3. The web Settings page displays an approval dialog with estimated download size, minimum RAM/disk requirements, available storage and privacy details.
 4. After the user approves, `POST /api/runtime/models/pull` validates the exact allowlisted tag, approval flag, installed status, current available RAM and disk space.
 5. The local Ollama API `POST /api/pull` streams progress events. The app reports the **current layer's** completed bytes and percentage. Ollama reports layers independently; that percentage is not presented as a precise whole-model percentage.
 6. On success, the manager checks `/api/tags` for the exact installed model and its SHA-256 digest. It reports verified only when the stream contained Ollama's `verifying sha256 digest` status and the final local tag record contains a valid `sha256:` digest.

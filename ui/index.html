@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AI Research Assistant - Desktop Interface</title>
+<title>AI Research Assistant</title>
 <style>
   :root {
     --primary: #1e3a8a;
@@ -57,6 +57,32 @@
     color: var(--text-muted);
   }
 
+  .web-edition-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.8rem;
+    margin: 0 0 1.2rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid #bfdbfe;
+    border-radius: 11px;
+    background: #eff6ff;
+    color: #1e3a8a;
+    font-size: 0.84rem;
+    line-height: 1.5;
+  }
+  .web-edition-label {
+    flex: 0 0 auto;
+    padding: 0.2rem 0.42rem;
+    border-radius: 6px;
+    background: #dbeafe;
+    color: #1d4ed8;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+  }
+  .web-edition-notice strong { display: block; margin-bottom: 0.15rem; }
+  .web-edition-notice p { margin: 0; color: #334155; }
+
   .status-badge {
     font-size: 0.8rem;
     padding: 0.3rem 0.65rem;
@@ -68,6 +94,7 @@
 
   .status-online { background: #dcfce7; color: #15803d; }
   .status-warning { background: var(--warn-bg); color: var(--warn-text); }
+  .header-status-group { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; flex-wrap: wrap; }
 
   main {
     flex: 1;
@@ -753,6 +780,72 @@
   }
 
   @keyframes spin { to { transform: rotate(360deg); } }
+
+  .extension-install-card {
+    margin: 16px 0;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    background: #fbfdff;
+  }
+  .extension-install-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .extension-install-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin: 4px 0 2px;
+    padding: 0.65rem 1.25rem;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .extension-install-button:focus-visible {
+    outline: 3px solid rgba(37,99,235,0.28);
+    outline-offset: 2px;
+  }
+  .extension-install-button[aria-disabled="true"] {
+    opacity: .55;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
+
+  #localConnectionGate {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: grid;
+    place-items: center;
+    padding: 22px;
+    background: rgba(15, 23, 42, 0.48);
+    backdrop-filter: blur(5px);
+  }
+  #localConnectionGate[hidden] { display: none !important; }
+  .local-gate-card {
+    width: min(100%, 590px);
+    max-height: min(88vh, 760px);
+    overflow: auto;
+    padding: 28px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 24px 80px rgba(15, 23, 42, 0.2);
+  }
+  .local-gate-card h2 { margin: 0 0 8px; font-size: 1.35rem; color: var(--text-main); }
+  .local-gate-card p { color: var(--text-muted); line-height: 1.6; font-size: .9rem; }
+  .local-gate-status { margin: 16px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 9px; background: #f8fafc; font-size: .88rem; }
+  .local-gate-card code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; margin: 10px 0; border-radius: 8px; background: #0f172a; color: #e2e8f0; font-size: .78rem; line-height: 1.6; }
+  .local-gate-card input { width: 100%; margin: 7px 0 12px; padding: 11px 12px; border: 1px solid var(--border); border-radius: 8px; }
+  .local-gate-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 16px; }
+  .local-gate-note { font-size: .78rem !important; }
+
 </style>
 </head>
 <body>
@@ -760,10 +853,42 @@
 <header>
   <div>
     <div class="brand-title">AI Research Assistant</div>
-    <div class="brand-subtitle">Autonomous Academic Paper Retrieval, Verification, and Reporting</div>
+    <div class="brand-subtitle">Web edition of the desktop application · Academic research and reporting</div>
   </div>
-  <div id="systemStatus" class="status-badge">Checking backend...</div>
+  <div class="header-status-group">
+    <div id="connectorStatus" class="status-badge" role="status" aria-live="polite">Connector: Checking...</div>
+    <div id="systemStatus" class="status-badge">Checking backend...</div>
+  </div>
 </header>
+
+<section id="localConnectionGate" hidden aria-labelledby="localGateTitle">
+  <div class="local-gate-card">
+    <div class="workspace-eyebrow">WEB VERSION OF THE DESKTOP APP</div>
+    <h2 id="localGateTitle">Connect your research engine</h2>
+    <p>This is the browser-based version of the AI Research Assistant desktop application. The website interface is hosted on Vercel, while the Python research engine, Ollama and SearXNG run locally on your computer through the Local Connector. Your PDFs and research history remain on your computer.</p>
+    <div id="localConnectionStatus" class="local-gate-status" role="status" aria-live="polite">Checking for the local helper…</div>
+    <div id="localHelperInstructions" hidden>
+      <strong>Start the local helper</strong>
+      <p class="local-gate-note">If you have not set it up yet, <a href="https://github.com/krish29-RJ/AI-Research-Assistant" target="_blank" rel="noopener noreferrer">get the local helper source from GitHub</a>, install its Python dependencies, then run the command below. Use the same web-version release as this website. Keep the terminal open while researching.</p>
+      <code id="localHelperCommandFallback">python scripts/start_web_helper.py --origin YOUR_WEBSITE_ORIGIN</code>
+      <p class="local-gate-note">The helper listens only on 127.0.0.1. It does not expose your computer to the public internet.</p>
+    </div>
+    <div class="extension-install-card" id="localConnectorCard">
+      <div class="extension-install-heading">
+        <strong>Local Connector</strong>
+        <span id="extensionStatusPill" class="component-status-pill">Checking…</span>
+      </div>
+      <p class="local-gate-note">No browser extension is required. The local connector runs on your computer and securely connects this website to your Python research engine and Ollama.</p>
+      <p class="local-gate-note">If the connector is not running, start it on your computer with:</p>
+      <code id="localHelperCommand">python scripts/start_web_helper.py --origin YOUR_WEBSITE_ORIGIN</code>
+      <p class="local-gate-note">It listens only on your computer (127.0.0.1). Your browser will ask permission before connecting.</p>
+    </div>
+    <div class="local-gate-actions">
+      <button id="retryLocalConnectionBtn" class="btn-secondary" type="button">Check again</button>
+      <button id="connectLocalHelperBtn" class="btn-primary" type="button" hidden>Connect</button>
+    </div>
+  </div>
+</section>
 
 <div class="app-shell">
   <aside class="sidebar" aria-label="Application navigation">
@@ -782,6 +907,13 @@
     <div class="sidebar-footer">Local-first research workspace<br>Runs on this computer</div>
   </aside>
   <main class="app-main" id="appMain">
+    <aside class="web-edition-notice" role="note" aria-label="About the web edition">
+      <span class="web-edition-label" aria-hidden="true">WEB</span>
+      <div>
+        <strong>This is the web edition of the AI Research Assistant desktop app.</strong>
+        <p>The website interface is hosted on Vercel. The Local Helper connects it to the Python research engine, Ollama (local AI) and SearXNG (local web search) running on your computer. Your PDFs, settings and research history stay on your computer. Keep the Local Helper running while using this website.</p>
+      </div>
+    </aside>
     <section class="page-view is-active" id="page-research" data-page-view="research">
   <section class="workspace-intro" aria-label="Research workspace introduction">
     <div>
@@ -928,12 +1060,12 @@
       <div class="page-heading">
         <div class="page-eyebrow">Application</div>
         <h1>Settings</h1>
-        <p>Manage local AI models, research behaviour and the local web-search service. Preferences are saved on this computer.</p>
+        <p>Manage local AI models, research behaviour and the local web-search service. These checks and controls operate on the computer running the Local Helper; they do not manage services hosted on Vercel.</p>
       </div>
       <div class="card">
         <form id="appSettingsForm">
           <h2 style="margin-top:0; font-size:1rem;">Local AI model manager</h2>
-          <p class="settings-help">Choose an installed, approved Ollama model. Recommendations use this computer's available memory and storage.</p>
+          <p class="settings-help">Choose an installed, approved Ollama model. Recommendations use this computer's available memory and storage. The status check and model controls connect to Ollama running on this computer through the Local Helper; Ollama is not hosted on Vercel.</p>
           <div class="service-status" style="margin-top:0.8rem;">
             <span id="ollamaRuntimeBadge" class="badge">Checking Ollama…</span>
             <span id="ollamaRuntimeText" class="settings-status-text" role="status">Checking the local Ollama service.</span>
@@ -979,6 +1111,7 @@
           <span class="searxng-toggle-state" id="searxngToggleState">Disabled</span>
         </button>
         <p class="settings-help">When disabled, Online and Hybrid research skip general web searches but continue using academic sources such as arXiv and Crossref. An installed SearXNG service starts automatically whenever this setting is enabled. Save preferences to apply your change. Hybrid runs separately require your approval because search terms from the question or a topic extracted from the PDF may be sent to arXiv and Crossref.</p>
+        <p class="settings-help">The status check and Install, Start and Stop controls below manage the SearXNG instance on the computer running the Local Helper. SearXNG runs locally, not on Vercel. Online search also requires an internet connection to reach external sources.</p>
         <div class="service-status" style="margin-top:0.9rem;">
           <span id="searxngRuntimeBadge" class="badge">Checking SearXNG…</span>
           <span id="searxngRuntimeText" class="settings-status-text" role="status">Checking the local search service.</span>
@@ -1002,10 +1135,12 @@
         <div class="page-eyebrow">Application</div>
         <h1>About AI Research Assistant</h1>
         <p>A local-first research workspace for exploring academic literature, analyzing private PDFs and producing evidence-linked reports.</p>
-        <p class="history-empty">Application build: 1.0.0+1</p>
+        <p class="history-empty">Public web interface · Local research engine runs on your computer · Web edition of the desktop application</p>
       </div>
       <div class="about-grid">
         <div class="card about-card about-card-wide">
+          <h2>Web and desktop editions</h2>
+          <p>This website is the web edition of the AI Research Assistant desktop application. It keeps the desktop project's local-first research workflow while providing a browser-based interface. Vercel serves the website; the Local Helper connects the browser to the Python research engine and local services on your computer.</p>
           <h2>What this application does</h2>
           <p>AI Research Assistant breaks a research question into focused subtasks, retrieves public web and academic sources, analyzes local PDFs, checks evidence linked to claims and produces structured reports. Offline PDF research can run locally without sending private documents to a hosted AI service.</p>
         </div>
@@ -1050,6 +1185,185 @@
 </div>
 
 <script>
+  // The browser UI uses same-origin API calls during local development.
+  // Hosted web clients send API requests to the visitor's loopback-only helper.
+  const LOCAL_API_BASE = (
+    ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname) &&
+    window.location.port === "8000"
+  ) ? "" : "http://127.0.0.1:8000";
+  const LOCAL_AUTH_STORAGE_KEY = "ai-research-assistant-local-helper-token";
+  let localApiToken = "";
+  try {
+    localApiToken = window.sessionStorage.getItem(LOCAL_AUTH_STORAGE_KEY) || "";
+  } catch (_) {
+    localApiToken = "";
+  }
+
+  async function apiFetch(resource, options = {}) {
+    const url = typeof resource === "string" && resource.startsWith("/api/")
+      ? LOCAL_API_BASE + resource
+      : resource;
+    const headers = new Headers(options.headers || {});
+    if (localApiToken) headers.set("X-Local-Auth", localApiToken);
+    return window.fetch(url, {
+      ...options,
+      headers,
+      targetAddressSpace: "loopback",
+    });
+  }
+
+  const isRemoteWebClient = LOCAL_API_BASE !== "";
+  let applicationInitialized = false;
+
+  async function getLoopbackPermissionState() {
+    if (!navigator.permissions || !navigator.permissions.query) return "prompt";
+    try {
+      const permission = await navigator.permissions.query({ name: "loopback-network" });
+      return permission.state;
+    } catch (_) {
+      // Older browsers do not recognize this permission name; ask on a user gesture.
+      return "prompt";
+    }
+  }
+
+  async function prepareLocalConnection() {
+    if (!isRemoteWebClient) {
+      await connectToLocalHelper();
+      return;
+    }
+    if (!window.isSecureContext) {
+      showLocalConnectionGate("This website must be opened over HTTPS before it can connect to software running on your computer.");
+      return;
+    }
+    const permissionState = await getLoopbackPermissionState();
+    if (permissionState === "granted") {
+      await connectToLocalHelper();
+      return;
+    }
+    const retryButton = document.getElementById("retryLocalConnectionBtn");
+    retryButton.textContent = permissionState === "denied"
+      ? "Try again after allowing access"
+      : "Connect to this computer";
+    showLocalConnectionGate(
+      permissionState === "denied"
+        ? "Loopback access is blocked for this website. Allow Local Network / Loopback access in your browser's site settings, then try again."
+        : "To connect to your own local research engine, this website needs browser permission to contact 127.0.0.1. Select Connect to this computer to continue."
+    );
+  }
+
+  function showLocalConnectionGate(message) {
+    const gate = document.getElementById("localConnectionGate");
+    const status = document.getElementById("localConnectionStatus");
+    if (status) status.textContent = message;
+    if (gate) gate.hidden = false;
+  }
+
+  async function refreshChromeConnectorStatus() {
+    const pill = document.getElementById("extensionStatusPill");
+    const headerStatus = document.getElementById("connectorStatus");
+    try {
+      const response = await window.fetch(LOCAL_API_BASE + "/api/runtime/health", {
+        method: "GET", cache: "no-store", targetAddressSpace: "loopback"
+      });
+      if (!response.ok) throw new Error("Local connector unavailable");
+      pill.textContent = "Available";
+      pill.className = "component-status-pill ready";
+      headerStatus.textContent = "Local connector available";
+      headerStatus.className = "status-badge status-online";
+      return true;
+    } catch (_) {
+      pill.textContent = "Not running";
+      pill.className = "component-status-pill warning";
+      headerStatus.textContent = "Connector offline";
+      headerStatus.className = "status-badge status-warning";
+      return false;
+    }
+  }
+
+  async function pairLocalConnector() {
+    const response = await window.fetch(LOCAL_API_BASE + "/api/runtime/pair", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      cache: "no-store",
+      targetAddressSpace: "loopback"
+    });
+    if (!response.ok) {
+      let detail = "The local connector refused the connection.";
+      try { detail = (await response.json()).detail || detail; } catch (_) {}
+      throw new Error(detail);
+    }
+    const pairing = await response.json();
+    if (pairing.token) {
+      localApiToken = pairing.token;
+      try {
+        window.sessionStorage.setItem(LOCAL_AUTH_STORAGE_KEY, localApiToken);
+      } catch (_) {
+        throw new Error("Browser session storage is unavailable; allow site storage and try again.");
+      }
+    }
+    return pairing;
+  }
+
+  async function connectToLocalHelper() {
+    if (!isRemoteWebClient) {
+      if (!applicationInitialized) {
+        applicationInitialized = true;
+        await initializeApplication();
+      }
+      return;
+    }
+
+    showLocalConnectionGate("Checking the local connector…");
+    const headerStatus = document.getElementById("connectorStatus");
+    headerStatus.textContent = "Connecting…";
+    headerStatus.className = "status-badge";
+    const helperInstructions = document.getElementById("localHelperInstructions");
+    helperInstructions.hidden = true;
+
+    try {
+      const health = await window.fetch(LOCAL_API_BASE + "/api/runtime/health", {
+        method: "GET", cache: "no-store", targetAddressSpace: "loopback"
+      });
+      if (!health.ok) throw new Error("Local connector returned HTTP " + health.status + ".");
+      const helperStatus = await health.json();
+      if (helperStatus.auth_required && !localApiToken) await pairLocalConnector();
+
+      const verification = await apiFetch("/api/health", { method: "GET", cache: "no-store" });
+      if (!verification.ok) {
+        if (verification.status === 401) throw new Error("Pairing was not accepted. Check the website origin and restart the local connector.");
+        throw new Error("The local connector could not verify the connection (HTTP " + verification.status + ").");
+      }
+    } catch (error) {
+      localApiToken = "";
+      try { window.sessionStorage.removeItem(LOCAL_AUTH_STORAGE_KEY); } catch (_) {}
+      document.getElementById("localConnectionStatus").textContent =
+        error instanceof Error ? error.message : "Could not connect to the local connector.";
+      headerStatus.textContent = "Not connected";
+      headerStatus.className = "status-badge status-warning";
+      helperInstructions.hidden = true;
+      document.getElementById("localHelperCommand").textContent =
+        "python scripts/start_web_helper.py --origin " + window.location.origin;
+      document.getElementById("localConnectionGate").hidden = false;
+      await refreshChromeConnectorStatus();
+      return;
+    }
+
+    document.getElementById("localConnectionStatus").textContent =
+      "Connected. Your local research engine is ready.";
+    headerStatus.textContent = "Connected";
+    headerStatus.className = "status-badge status-online";
+    document.getElementById("localConnectionGate").hidden = true;
+    if (!applicationInitialized) {
+      applicationInitialized = true;
+      await initializeApplication();
+    }
+  }
+
+  document.getElementById("retryLocalConnectionBtn").addEventListener("click", () => {
+    void connectToLocalHelper();
+  });
+
   let currentMode = "online";
   let activeReport = null;
   let pdfUploadVersion = 0;
@@ -1169,7 +1483,7 @@
     status.textContent = "Loading locally stored PDFs…";
     list.innerHTML = "";
     try {
-      const response = await fetch("/api/library/pdfs?limit=200&query=" + encodeURIComponent(query));
+      const response = await apiFetch("/api/library/pdfs?limit=200&query=" + encodeURIComponent(query));
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not load the PDF library.");
       pdfLibraryItems = Array.isArray(data.items) ? data.items : [];
@@ -1190,7 +1504,7 @@
           escapeHtml(formatLocalDate(item.uploaded_at)) + '</div></div></div>' +
           '<div class="library-item-actions">' +
           '<button class="btn-primary" type="button" data-pdf-action="use">Use for Research</button>' +
-          '<a href="' + escapeHtml(item.download_url) + '" target="_blank" rel="noopener noreferrer">Open PDF</a>' +
+          '<button class="btn-secondary" type="button" data-pdf-action="open">Open PDF</button>' +
           '<button class="btn-danger" type="button" data-pdf-action="delete">Delete</button>' +
           '<button class="btn-danger" type="button" data-pdf-action="confirm-delete" hidden>Confirm delete</button>' +
           '<button class="btn-secondary" type="button" data-pdf-action="cancel-delete" hidden>Cancel</button>' +
@@ -1213,6 +1527,61 @@
     navigateToPage("research");
   }
 
+
+  async function openLibraryPdf(fileId) {
+    const item = pdfLibraryItems.find(pdf => pdf.id === fileId);
+    const status = document.getElementById("pdfLibraryStatus");
+    if (!item || !/^[0-9a-f]{32}$/.test(String(fileId))) {
+      if (status) status.textContent = "The selected PDF is not available in the local library.";
+      return;
+    }
+
+    // Open a blank tab synchronously from the user's click so popup blockers
+    // do not reject the authenticated fetch that completes asynchronously.
+    const previewWindow = window.open("about:blank", "_blank");
+    if (!previewWindow) {
+      status.textContent = "Allow pop-ups for this website, then select Open PDF again.";
+      return;
+    }
+    previewWindow.opener = null;
+    status.textContent = 'Opening "' + item.filename + '" from your local PDF Library…';
+
+    try {
+      const response = await apiFetch(
+        "/api/library/pdfs/" + encodeURIComponent(fileId) + "/content",
+        { method: "GET", cache: "no-store" }
+      );
+      if (!response.ok) {
+        let detail = "The local PDF could not be opened (HTTP " + response.status + ").";
+        try {
+          const data = await response.json();
+          detail = data.detail || detail;
+        } catch (_) {}
+        throw new Error(detail);
+      }
+
+      const contentType = (response.headers.get("content-type") || "")
+        .split(";")[0]
+        .trim()
+        .toLowerCase();
+      if (contentType !== "application/pdf") {
+        throw new Error("The local helper returned an unexpected file type.");
+      }
+
+      const pdfBlob = await response.blob();
+      if (!pdfBlob.size) throw new Error("The local PDF is empty.");
+      const objectUrl = URL.createObjectURL(pdfBlob);
+      previewWindow.location.replace(objectUrl);
+      // The browser's PDF viewer consumes the blob URL asynchronously.
+      // Keep it alive long enough for large documents to finish loading.
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 300000);
+      status.textContent = 'Opened "' + item.filename + '" in a new tab.';
+    } catch (error) {
+      previewWindow.close();
+      status.textContent = "Could not open PDF: " + (error.message || "Unknown error.");
+    }
+  }
+
   async function deleteLibraryPdf(fileId, libraryItem, confirmButton) {
     const item = pdfLibraryItems.find(pdf => pdf.id === fileId);
     if (!item || !libraryItem || !confirmButton || confirmButton.disabled) return;
@@ -1223,7 +1592,7 @@
     status.textContent = 'Deleting "' + item.filename + '" from the local PDF Library…';
 
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         "/api/library/pdfs/" + encodeURIComponent(fileId),
         { method: "DELETE" }
       );
@@ -1276,7 +1645,7 @@
   async function loadAppSettings() {
     const status = document.getElementById("settingsStatus");
     try {
-      const response = await fetch("/api/settings");
+      const response = await apiFetch("/api/settings");
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not load local preferences.");
       appSettings = { ...appSettings, ...data };
@@ -1314,7 +1683,7 @@
     const text = document.getElementById("ollamaRuntimeText");
     const startButton = document.getElementById("startOllamaBtn");
     try {
-      const response = await fetch("/api/runtime/ollama");
+      const response = await apiFetch("/api/runtime/ollama");
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not inspect Ollama.");
       badge.textContent = data.api_online ? "Connected" : data.installed ? "Not running" : "Not installed";
@@ -1395,7 +1764,7 @@
   async function loadModelCatalogue() {
     const list = document.getElementById("modelCatalogue");
     try {
-      const response = await fetch("/api/runtime/models");
+      const response = await apiFetch("/api/runtime/models");
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not load local models.");
       renderModelCatalogue(data);
@@ -1418,7 +1787,7 @@
     button.disabled = true;
     text.textContent = "Starting the local Ollama service…";
     try {
-      const response = await fetch("/api/runtime/ollama/start", { method: "POST" });
+      const response = await apiFetch("/api/runtime/ollama/start", { method: "POST" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Ollama could not be started.");
       text.textContent = data.message || data.action || "Ollama start request completed.";
@@ -1463,7 +1832,7 @@
     modelBenchmarkResults.set(model, { state: "loading" });
     renderBenchmarkResults();
     try {
-      const response = await fetch("/api/device-assessment/benchmark", {
+      const response = await apiFetch("/api/device-assessment/benchmark", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model, num_predict: 32 })
@@ -1485,7 +1854,7 @@
     const status = document.getElementById("modelDownloadStatus");
     status.textContent = "Requesting approved model download…";
     try {
-      const response = await fetch("/api/runtime/models/pull", {
+      const response = await apiFetch("/api/runtime/models/pull", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model, approved: true })
@@ -1526,7 +1895,7 @@
 
   async function pollModelPull() {
     try {
-      const response = await fetch("/api/runtime/models/pull/current");
+      const response = await apiFetch("/api/runtime/models/pull/current");
       if (!response.ok) return;
       const job = await response.json();
       if (!job) return;
@@ -1543,7 +1912,7 @@
 
   async function loadCurrentModelPull() {
     try {
-      const response = await fetch("/api/runtime/models/pull/current");
+      const response = await apiFetch("/api/runtime/models/pull/current");
       if (!response.ok) return;
       const job = await response.json();
       if (!job) return;
@@ -1556,10 +1925,10 @@
 
   async function cancelModelDownload() {
     try {
-      const response = await fetch("/api/runtime/models/pull/current");
+      const response = await apiFetch("/api/runtime/models/pull/current");
       const job = response.ok ? await response.json() : null;
       if (!job || !job.job_id) return;
-      const result = await fetch("/api/runtime/models/pull/" + encodeURIComponent(job.job_id) + "/cancel", { method: "POST" });
+      const result = await apiFetch("/api/runtime/models/pull/" + encodeURIComponent(job.job_id) + "/cancel", { method: "POST" });
       const data = await result.json();
       if (!result.ok) throw new Error(data.detail || "Could not cancel the download.");
       renderModelPullStatus(data);
@@ -1576,7 +1945,7 @@
     const stopButton = document.getElementById("stopSearxngBtn");
     const progress = document.getElementById("searxngInstallProgress");
     try {
-      const response = await fetch("/api/runtime/searxng");
+      const response = await apiFetch("/api/runtime/searxng");
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || "Could not inspect SearXNG.");
       const install = data.installation_state;
@@ -1628,7 +1997,7 @@
       if (action === "install" && !window.confirm("Install the pinned SearXNG source and its dependencies in this application's local data folder? This requires an internet download and local disk space.")) return;
       text.textContent = action === "install" ? "Installing SearXNG locally…" : action === "start" ? "Starting local SearXNG…" : action === "stop" ? "Stopping app-managed SearXNG…" : "Refreshing status…";
       const endpoint = action === "install" ? "/api/runtime/searxng/install" : action === "refresh" ? "/api/runtime/searxng" : "/api/runtime/searxng/" + action;
-      const response = await fetch(endpoint, {
+      const response = await apiFetch(endpoint, {
         method: action === "refresh" ? "GET" : "POST",
         headers: action === "install" ? { "Content-Type": "application/json" } : {},
         body: action === "install" ? JSON.stringify({ approved: true }) : undefined
@@ -1669,7 +2038,7 @@
     saveButton.textContent = "Saving…";
     status.textContent = "Saving preferences locally…";
     try {
-      const response = await fetch("/api/settings", {
+      const response = await apiFetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -1696,7 +2065,7 @@
     list.innerHTML = "";
     try {
       const url = `/api/research/history?limit=50&query=${encodeURIComponent(query)}`;
-      const response = await fetch(url);
+      const response = await apiFetch(url);
       if (!response.ok) throw new Error("Could not load research history.");
       const items = await response.json();
       if (!items.length) {
@@ -1735,7 +2104,7 @@
     const status = document.getElementById("historyStatus");
     status.textContent = "Opening saved report...";
     try {
-      const response = await fetch(`/api/research/history/${encodeURIComponent(reportId)}`);
+      const response = await apiFetch(`/api/research/history/${encodeURIComponent(reportId)}`);
       if (!response.ok) throw new Error("Saved report could not be opened.");
       const report = await response.json();
       activeReport = report;
@@ -1760,7 +2129,7 @@
     status.textContent = "Deleting saved research report…";
 
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         `/api/research/history/${encodeURIComponent(reportId)}`,
         { method: "DELETE" }
       );
@@ -1796,17 +2165,22 @@
 
   async function checkHealth() {
     try {
-      const res = await fetch("/api/health");
+      const res = await apiFetch("/api/health");
       if (res.ok) {
         const data = await res.json();
         const badge = document.getElementById("systemStatus");
+        const installedModels = data.ollama?.available_models || [];
         const backendStatus = data.ai_ready
           ? "Backend and local AI: Ready"
-          : "Backend connected; local AI unavailable";
+          : data.ollama?.online && installedModels.length
+            ? "Ollama connected; select an installed model in Settings"
+            : data.ollama?.online
+              ? "Ollama connected; install a local model"
+              : "Backend connected; local AI unavailable";
         let webStatus = "Local SearXNG: Status unavailable";
         let webSearchReady = Boolean(data.web_search_available);
         try {
-          const searchRes = await fetch("/api/runtime/searxng");
+          const searchRes = await apiFetch("/api/runtime/searxng");
           if (searchRes.ok) {
             const search = await searchRes.json();
             const installState = search.installation_state?.state;
@@ -1884,7 +2258,7 @@
     document.getElementById("uploadStatusText").textContent = `Uploading and indexing '${file.name}'...`;
 
     try {
-      const res = await fetch("/api/research/upload-pdf", {
+      const res = await apiFetch("/api/research/upload-pdf", {
         method: "POST",
         body: formData
       });
@@ -1925,7 +2299,7 @@
     panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
 
     try {
-      const res = await fetch("/api/research/plan", {
+      const res = await apiFetch("/api/research/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1990,7 +2364,7 @@
     `;
 
     try {
-      const res = await fetch("/api/research/run", {
+      const res = await apiFetch("/api/research/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -2120,7 +2494,7 @@
     if (!activeReport) return alert("Please run research first.");
 
     try {
-      const res = await fetch("/api/research/export", {
+      const res = await apiFetch("/api/research/export", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -2226,6 +2600,10 @@
       useLibraryPdf(id);
       return;
     }
+    if (action === "open") {
+      void openLibraryPdf(id);
+      return;
+    }
     if (action === "delete") {
       deleteButton.hidden = true;
       confirmButton.hidden = false;
@@ -2283,7 +2661,13 @@
     const initialPage = applicationPages.includes(requestedPage) ? requestedPage : "research";
     navigateToPage(initialPage, { updateHash: !applicationPages.includes(requestedPage) });
   }
-  initializeApplication();
+  if (isRemoteWebClient) {
+    // Probe liveness independently; pairing happens only after the user clicks Connect.
+    void refreshChromeConnectorStatus();
+    void prepareLocalConnection();
+  } else {
+    void connectToLocalHelper();
+  }
 </script>
 
 </body>

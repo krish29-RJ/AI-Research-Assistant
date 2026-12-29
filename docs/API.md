@@ -10,7 +10,7 @@ thread/process rather than block its event loop. Use a context manager or call
 | Operation | Inputs | Result payload |
 | --- | --- | --- |
 | `ResearchClient(email=None, timeout=30, retries=2, download_dir=None, searxng_base_url=None)` | Optional contact email; positive timeout; 0-5 retries; local PDF folder; optional loopback SearXNG URL | Client instance |
-| client.search(query, sources=(arxiv, crossref, web), limit=5) | Nonempty query up to 2000 characters; selected providers; 1-100 results per provider (SearXNG output is capped at 20) | Deduplicated papers |
+| client.search(query, sources=(arxiv, crossref), limit=5) | Nonempty query up to 2000 characters; selected providers; 1-100 results per provider (SearXNG output is capped at 20). Pass `web` explicitly to use local SearXNG. | Deduplicated papers |
 | `client.lookup_doi(doi)` | DOI or `https://doi.org/...` URL | One `Paper` on success |
 | `client.download_pdf(paper=None, url=None, max_bytes=52428800)` | `Paper.pdf_url` or explicit public HTTP(S) URL | Absolute downloaded `path` |
 | `client.extract_pdf(path, **options)` | Local file; no network | `document` |
@@ -48,9 +48,10 @@ must inspect JSON to distinguish `partial`, `empty`, and `ok`.
 ## Paper
 
 Fields: `paper_id`, `title`, `authors`, `published`, `source`, `url`, `doi`,
-`abstract`, `pdf_url`, `journal`. Missing optional metadata is `null`; absent
-authors is `[]`. Dates retain available precision (year, year-month, date, or
-arXiv's timestamp). Paper IDs use `arxiv:<id-with-version>` or `doi:<lowercase-doi>`.
+`abstract`, `pdf_url`, `journal`, and `item_type` (provider work type when available).
+Missing optional metadata is `null`; absent authors is `[]`. Dates retain available
+precision (year, year-month, date, or arXiv's timestamp). Paper IDs use
+`arxiv:<id-with-version>` or `doi:<lowercase-doi>`.
 
 Search deduplicates on DOI, or on punctuation-normalized title when there are no
 conflicting DOIs. It keeps the first provider's ID/source/URL and fills missing
@@ -107,16 +108,17 @@ HTTP 429 and 5xx failures have bounded retries, as do connection failures.
 seconds is returned as a retryable error instead of blocking the tool. Errors
 during streaming are surfaced so the backend can retry the whole operation.
 PDF downloads use size limits, header checks and atomic file replacement;
-temporary files are removed on failure. URL validation blocks obvious private
-destinations and checks redirects; it is not a complete network isolation layer.
+temporary files are removed on failure. URL validation rejects non-global IP destinations, pins each approved DNS result for the connection, and revalidates
+every redirect. This is a request-level SSRF defense, not a complete network
+egress-isolation boundary.
 
 
 ## Local research history API
 
 Completed runs submitted to `POST /api/research/run` are saved automatically
-to the local application-data directory (in development this remains
-`data/research_history.sqlite3`; packaged builds use the per-user application
-support directory). Override it with `AI_RESEARCH_ASSISTANT_DATA_DIR` or the
+to the visitor's local application-data directory (by default
+`data/research_history.sqlite3` inside the local helper checkout). Override it
+with `AI_RESEARCH_ASSISTANT_DATA_DIR` or the
 more specific `RESEARCH_HISTORY_DB`. The
 database stores the complete structured report, including evidence excerpts,
 claims, citations, and execution trace. It stays on the local machine.
@@ -156,20 +158,20 @@ not imply that a record is peer reviewed.
 
 The `POST /api/research/run` request accepts `hybrid_external_search_approved`, which defaults to `false`. A Hybrid run is rejected unless this field is explicitly `true`; the research agent enforces the same requirement for direct Python callers. The approval applies to one run only and is not saved as a persistent preference. The `POST /api/research/plan` preview remains local and does not contact external academic providers.
 
-Hybrid Mode sends search terms from the user's question and, when the question is generic, a short topic extracted from the uploaded PDF to the external academic providers arXiv and Crossref. The PDF file, full document text and local evidence passages are not included in those provider requests. The native Flutter UI and legacy browser UI show a per-run confirmation. CLI users can approve interactively or pass `--approve-hybrid-external-search` after reviewing the disclosure. Without approval, no Hybrid research run is executed and no external academic search is made.
+Hybrid Mode sends search terms from the user's question and, when the question is generic, a short topic extracted from the uploaded PDF to the external academic providers arXiv and Crossref. The PDF file, full document text and local evidence passages are not included in those provider requests. The public web UI shows a per-run confirmation. CLI users can approve interactively or pass `--approve-hybrid-external-search` after reviewing the disclosure. Without approval, no Hybrid research run is executed and no external academic search is made.
 
 ## General web search (Online Mode)
 
 Online Mode uses the user's own local SearXNG service for general web search,
-in addition to the arXiv and Crossref scholarly providers. The app's search
+in addition to the arXiv and Crossref scholarly providers. The local research engine's search
 adapter accepts only `http://localhost`, `http://127.0.0.1`, or `http://[::1]`
 endpoints. Its default address is `http://127.0.0.1:18888`; a different local
 loopback port can be configured with `SEARXNG_BASE_URL`.
 
-The desktop device compatibility screen lets the user inspect, explicitly
+The web application's Settings page lets the visitor inspect, explicitly
 approve, and install the pinned SearXNG source revision and its dependencies
-into the per-user application-data folder. After installation, the local
-backend starts it on loopback when needed. The search adapter requests
+into the local helper's data directory. After installation, the local helper
+starts it on loopback when needed. The search adapter requests
 `GET /search` with `format=json`; the local settings enable JSON output.
 Results retain their title, URL, optional publication date and result snippet.
 Snippets are not full-page extraction and general web pages are not treated as
@@ -195,7 +197,7 @@ privacy, platform and support limitations.
 | POST | `/api/runtime/ollama/start` | Reuse an existing service or start a locally installed `ollama serve` process |
 | POST | `/api/runtime/ollama/stop` | Stop only a process created by this app |
 
-These routes do not install or upgrade Ollama, and do not download or delete models. Ollama services already running independently are reused and left running when the desktop app closes. Missing installations are directed to `https://ollama.com/download` for user-controlled installation.
+These routes do not install or upgrade Ollama, and do not download or delete models. Ollama services already running independently are reused and left running when the local helper stops. Missing installations are directed to `https://ollama.com/download` for user-controlled installation.
 
 
 ## Local Ollama model downloads
@@ -208,7 +210,7 @@ These routes do not install or upgrade Ollama, and do not download or delete mod
 | GET | `/api/runtime/models/pull/{job_id}` | Read streamed pull progress/result |
 | POST | `/api/runtime/models/pull/{job_id}/cancel` | Pause/cancel an active pull; request the same tag again to let Ollama resume |
 
-A model pull is never triggered by reading the catalogue. Flutter must display a separate approval dialog and send `approved: true` only after the user confirms. Downloads are performed by the local Ollama service, not by a hosted application backend. The manager verifies the Ollama pull stream's SHA-256 verification status and the final local model digest. See [`OLLAMA_MODEL_DOWNLOADS.md`](OLLAMA_MODEL_DOWNLOADS.md).
+A model pull is never triggered by reading the catalogue. The web UI must display a separate approval dialog and send `approved: true` only after the visitor confirms. Downloads are performed by the local Ollama service, not by a hosted application backend. The manager verifies the Ollama pull stream's SHA-256 verification status and the final local model digest. See [`OLLAMA_MODEL_DOWNLOADS.md`](OLLAMA_MODEL_DOWNLOADS.md).
 
 
 ## Local SearXNG runtime management

@@ -1,6 +1,4 @@
-"""
-Test suite for FastAPI endpoints serving Pranav's Flutter UI.
-"""
+"""Test suite for the local AI Research Assistant API."""
 
 from fastapi.testclient import TestClient
 from api.server import app
@@ -51,11 +49,11 @@ def test_offline_run_endpoint(tmp_path, monkeypatch):
     assert data["history_id"]
     assert isolated_history.get(data["history_id"]) is not None
 
-
-def test_runtime_health_reports_desktop_parent_supervision(monkeypatch):
+def test_runtime_health_preserves_optional_desktop_parent_supervision(monkeypatch):
     from api.server import runtime_health
 
     monkeypatch.setenv("AI_RESEARCH_DESKTOP_PARENT_PID", "1234")
     assert runtime_health()["parent_process_supervision"] is True
+
     monkeypatch.setenv("AI_RESEARCH_DESKTOP_PARENT_PID", "invalid")
     assert runtime_health()["parent_process_supervision"] is False

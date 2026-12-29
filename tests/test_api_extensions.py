@@ -12,17 +12,17 @@ from core.schemas import ResearchMode, ResearchReport
 client = TestClient(app)
 
 
-def test_root_identifies_the_native_desktop_application():
+def test_root_identifies_the_local_web_helper():
     response = client.get("/")
     assert response.status_code == 200
     assert "AI Research Assistant" in response.text
-    assert "standalone" in response.text
-    assert "This API page is not the desktop app." in response.text
+    assert "local research helper is running" in response.text
+    assert "Return to the AI Research Assistant website" in response.text
     assert "href='/dev'" in response.text
     assert "text/html" in response.headers["content-type"]
 
 
-def test_legacy_browser_ui_is_available_only_on_the_explicit_dev_route():
+def test_original_browser_ui_is_available_on_the_local_dev_route():
     response = client.get("/dev")
     assert response.status_code == 200
     assert "AI Research Assistant" in response.text

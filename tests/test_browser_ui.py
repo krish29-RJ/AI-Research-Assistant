@@ -1,6 +1,22 @@
 from pathlib import Path
 
 
+def test_deployed_static_ui_matches_the_original_interface_source():
+    root = Path(__file__).resolve().parents[1]
+    assert (root / "ui" / "index.html").read_bytes() == (
+        root / "web" / "public" / "index.html"
+    ).read_bytes()
+
+
+def test_next_root_serves_the_original_ui_without_a_localhost_rewrite():
+    root = Path(__file__).resolve().parents[1]
+    page = (root / "web" / "src" / "app" / "page.tsx").read_text(encoding="utf-8")
+    config = (root / "web" / "next.config.ts").read_text(encoding="utf-8")
+    assert 'redirect("/index.html")' in page
+    assert "rewrites" not in config
+    assert "127.0.0.1:8000" not in config
+
+
 def test_browser_ui_uses_local_search_and_platform_neutral_offline_mode():
     ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
         encoding="utf-8"
@@ -13,7 +29,36 @@ def test_browser_ui_uses_local_search_and_platform_neutral_offline_mode():
     assert "Local SearXNG" in ui
 
 
-def test_browser_ui_removes_the_entire_local_web_search_engine_manager():
+def test_public_web_ui_pairs_with_a_loopback_helper_after_browser_permission():
+    ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert 'const LOCAL_API_BASE' in ui
+    assert 'http://127.0.0.1:8000' in ui
+    assert 'headers.set("X-Local-Auth", localApiToken)' in ui
+    assert 'navigator.permissions.query({ name: "loopback-network" })' in ui
+    assert 'targetAddressSpace: "loopback"' in ui
+    assert 'permissionState === "granted"' in ui
+    assert 'void prepareLocalConnection();' in ui
+    assert 'python scripts/start_web_helper.py --origin ' in ui
+    assert 'pairLocalConnector()' in ui
+    assert '"/api/runtime/pair"' in ui
+    assert 'No browser extension is required.' in ui
+    assert 'Local Connector' in ui
+    assert 'PAIR_LOCAL_HELPER' not in ui
+    assert 'Install Chrome Extension' not in ui
+    assert 'Paste the session token' not in ui
+
+
+def test_browser_ui_does_not_show_obsolete_desktop_build_metadata():
+    ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert "Application build: 1.0.0+1" not in ui
+    assert "Public web interface · Local research engine runs on your computer" in ui
+
+
+def test_browser_ui_keeps_searxng_management_in_settings_not_the_old_device_card():
     ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
         encoding="utf-8"
     )
@@ -25,7 +70,7 @@ def test_browser_ui_removes_the_entire_local_web_search_engine_manager():
     assert "function refreshSearxngStatus" not in ui
     assert "function renderSearxngStatus" not in ui
     assert "local SearXNG plus arXiv & Crossref" in ui
-    assert 'fetch("/api/runtime/searxng")' in ui
+    assert 'apiFetch("/api/runtime/searxng")' in ui
 
 
 def test_browser_report_uses_numbered_references_and_does_not_render_internal_ids():
@@ -95,14 +140,14 @@ def test_browser_ui_wires_pdf_library_and_persistent_settings():
         encoding="utf-8"
     )
     assert 'id="libraryPdfFileInput"' in ui
-    assert 'fetch("/api/library/pdfs?limit=200&query="' in ui
+    assert 'apiFetch("/api/library/pdfs?limit=200&query="' in ui
     assert 'data-pdf-action="use"' in ui
     assert 'data-pdf-action="delete"' in ui
     assert "function deleteLibraryPdf(fileId, libraryItem, confirmButton)" in ui
     assert "window.confirm(" in ui
     assert 'method: "DELETE"' in ui
     assert 'action === "delete"' in ui
-    assert 'fetch("/api/settings")' in ui
+    assert 'apiFetch("/api/settings")' in ui
     assert 'method: "PUT"' in ui
     assert "appSettings.max_subtasks" in ui
     assert 'id="autoExtractTopPdf"' not in ui
@@ -153,8 +198,8 @@ def test_browser_ui_wires_pdf_library_and_persistent_settings():
     assert 'id="installSearxngBtn"' in ui
     assert 'id="startSearxngBtn"' in ui
     assert 'id="stopSearxngBtn"' in ui
-    assert 'fetch("/api/runtime/models")' in ui
-    assert 'fetch("/api/runtime/searxng")' in ui
+    assert 'apiFetch("/api/runtime/models")' in ui
+    assert 'apiFetch("/api/runtime/searxng")' in ui
 
 
 def test_browser_report_renders_key_findings_with_numbered_source_references():
@@ -282,3 +327,26 @@ def test_pdf_library_delete_uses_inline_confirmation_and_checks_backend_result()
     assert "data.deleted !== true || data.id !== fileId" in delete
     assert "libraryItem.remove();" in delete
     assert "Could not delete PDF:" in delete
+
+def test_pdf_library_open_uses_authenticated_local_helper_fetch():
+    ui = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    opening = ui.split("async function openLibraryPdf", 1)[1].split(
+        "async function deleteLibraryPdf", 1
+    )[0]
+    actions = ui.split(
+        'document.getElementById("pdfLibraryList").addEventListener("click", event => {',
+        1,
+    )[1].split('document.getElementById("appSettingsForm")', 1)[0]
+
+    assert 'data-pdf-action="open"' in ui
+    assert 'if (action === "open")' in actions
+    assert "void openLibraryPdf(id);" in actions
+    assert 'window.open("about:blank", "_blank")' in opening
+    assert 'apiFetch(' in opening
+    assert '"/api/library/pdfs/" + encodeURIComponent(fileId) + "/content"' in opening
+    assert 'contentType !== "application/pdf"' in opening
+    assert "URL.createObjectURL(pdfBlob)" in opening
+    assert "previewWindow.location.replace(objectUrl)" in opening
+    assert 'escapeHtml(item.download_url)' not in ui

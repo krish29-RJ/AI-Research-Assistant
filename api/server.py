@@ -1,9 +1,10 @@
 """
-FastAPI Server for AI Research Assistant Backend.
-Exposes endpoints for Pranav's Flutter UI and Deekshith's verification pipeline.
+FastAPI server for the AI Research Assistant local web helper.
+Exposes local research, PDF, history, model and search-runtime endpoints.
 """
 
 import asyncio
+import hmac
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import json
@@ -14,8 +15,8 @@ import uuid
 from pathlib import Path
 from threading import Lock
 from typing import Optional, List
-from fastapi import FastAPI, UploadFile, File, HTTPException, Query
-from fastapi.responses import Response, FileResponse, HTMLResponse
+from fastapi import FastAPI, Request, UploadFile, File, HTTPException, Query
+from fastapi.responses import Response, FileResponse, HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
@@ -138,16 +139,16 @@ async def app_lifespan(_app: FastAPI):
 app = FastAPI(
     title="AI Research Assistant - Backend API",
     version="1.0.0",
-    description="Agent Logic & Backend Stage (Shivansh Goel)",
+    description="Local research engine and helper API for the public web application",
     lifespan=app_lifespan,
 )
 
-# Enable CORS for Flutter Desktop and Web clients
+# The public web client connects directly to the visitor's loopback helper.
 _allowed_origins = [
     origin.strip()
     for origin in os.getenv(
         "CORS_ALLOW_ORIGINS",
-        "http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:3000,http://localhost:3000",
+        "http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:3000,http://localhost:3000,chrome-extension://pbleffkoncocbpcdnnhgpfpicecpdpad",
     ).split(",")
     if origin.strip()
 ]
@@ -156,8 +157,53 @@ app.add_middleware(
     allow_origins=_allowed_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=["Content-Type", "Authorization", "X-Local-Auth", "X-AI-Research-Site-Origin"],
+    # The HTTPS web edition calls its loopback-only helper. Modern Chromium
+    # sends Access-Control-Request-Private-Network on that preflight; allow it
+    # only for the explicit origins above (the launcher narrows this to one site).
+    allow_private_network=True,
 )
+
+# Public web visitors connect to this loopback-only helper from the browser.
+# The helper launcher supplies a fresh per-run token and an exact website origin.
+# Direct local development can run without enabling this optional pairing guard.
+LOCAL_API_AUTH_TOKEN = os.getenv("AI_RESEARCH_LOCAL_AUTH_TOKEN", "").strip()
+EXTENSION_ID = os.getenv("AI_RESEARCH_EXTENSION_ID", "pbleffkoncocbpcdnnhgpfpicecpdpad").strip()
+WEB_APP_ORIGIN = os.getenv("AI_RESEARCH_WEB_ORIGIN", "").strip()
+
+
+@app.middleware("http")
+async def protect_local_web_api(request, call_next):
+    """Protect state-changing/local-data API routes when launched for the public web UI."""
+    path = request.url.path
+    if (
+        not LOCAL_API_AUTH_TOKEN
+        or not path.startswith("/api/")
+        or path in {"/api/runtime/health", "/api/runtime/pair", "/api/runtime/extension-pair"}
+        or request.method == "OPTIONS"
+    ):
+        return await call_next(request)
+
+    origin = request.headers.get("origin", "")
+    host = (request.url.hostname or "").lower()
+
+    def denied(status_code: int, detail: str):
+        response = JSONResponse({"detail": detail}, status_code=status_code)
+        if origin in _allowed_origins:
+            response.headers["Access-Control-Allow-Origin"] = origin
+            response.headers["Vary"] = "Origin"
+        return response
+
+    # Host validation prevents DNS-rebinding requests from reaching the local API.
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        return denied(403, "The local helper accepts loopback requests only.")
+    if origin not in _allowed_origins:
+        return denied(403, "This website origin is not approved for the local helper.")
+    supplied_token = request.headers.get("x-local-auth", "")
+    if not hmac.compare_digest(supplied_token, LOCAL_API_AUTH_TOKEN):
+        return denied(401, "Local helper token is missing or invalid.")
+    return await call_next(request)
+
 
 agent = AutonomousResearchAgent(
     research_client=ResearchClient(searxng_base_url=searxng_runtime.base_url)
@@ -229,7 +275,7 @@ class SearXNGInstallRequest(BaseModel):
 
 @app.get("/", response_class=HTMLResponse)
 def application_entrypoint():
-    """Identify the local API; the standalone desktop UI is a separate Flutter app."""
+    """Identify the local helper API; the public browser interface is hosted separately."""
     return HTMLResponse(
         content=(
             "<!doctype html><html lang='en'><meta charset='utf-8'>"
@@ -237,10 +283,11 @@ def application_entrypoint():
             "<title>AI Research Assistant API</title>"
             "<body style='font:16px system-ui;max-width:680px;margin:12vh auto;padding:24px;color:#172033'>"
             "<h1>AI Research Assistant</h1>"
-            "<p>The local backend is running.</p>"
-            "<p>Open the standalone AI Research Assistant desktop application "
-            "to use the native interface. This API page is not the desktop app.</p>"
-            "<p>The legacy browser QA interface is available at <a href='/dev'>/dev</a>.</p>"
+            "<p>The local research helper is running on this computer.</p>"
+            "<p>Return to the AI Research Assistant website and connect it to this helper "
+            "to use your local AI, PDFs, research history and SearXNG.</p>"
+            "<p>For local development and QA, the original browser interface is available "
+            "at <a href='/dev'>/dev</a>.</p>"
             "</body></html>"
         )
     )
@@ -457,16 +504,54 @@ def update_application_settings(settings: ApplicationSettings):
 
 @app.get("/api/runtime/health")
 def runtime_health():
-    """Lightweight liveness check used by the Flutter process supervisor."""
+    """Lightweight liveness check used by the browser before pairing."""
     try:
         parent_supervision = int(os.getenv("AI_RESEARCH_DESKTOP_PARENT_PID", "0")) > 1
     except ValueError:
         parent_supervision = False
-    return {
+    result = {
         "status": "ready",
         "service": "local-backend",
         "parent_process_supervision": parent_supervision,
     }
+    if LOCAL_API_AUTH_TOKEN:
+        result["auth_required"] = True
+    return result
+
+
+@app.post("/api/runtime/pair")
+def pair_local_connector(request: Request):
+    """Pair the approved website directly with this local connector after a user click."""
+    request_origin = request.headers.get("origin", "")
+    host = (request.url.hostname or "").lower()
+
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        raise HTTPException(status_code=403, detail="The local helper accepts loopback requests only.")
+    if not LOCAL_API_AUTH_TOKEN:
+        return {"auth_required": False}
+    if not WEB_APP_ORIGIN or not hmac.compare_digest(request_origin, WEB_APP_ORIGIN):
+        raise HTTPException(status_code=403, detail="This website origin is not approved by the local helper.")
+    return {"token": LOCAL_API_AUTH_TOKEN, "expires_with_helper": True}
+
+
+@app.post("/api/runtime/extension-pair")
+def pair_chrome_extension(request: Request):
+    """Issue the current helper token only to the trusted extension for the approved site."""
+    expected_extension_origin = f"chrome-extension://{EXTENSION_ID}"
+    request_origin = request.headers.get("origin", "")
+    site_origin = request.headers.get("x-ai-research-site-origin", "")
+    host = (request.url.hostname or "").lower()
+
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        raise HTTPException(status_code=403, detail="The local helper accepts loopback requests only.")
+    if not LOCAL_API_AUTH_TOKEN:
+        raise HTTPException(status_code=503, detail="Automatic pairing is not enabled for this helper session.")
+    if not hmac.compare_digest(request_origin, expected_extension_origin):
+        raise HTTPException(status_code=403, detail="Only the official AI Research Assistant extension can pair.")
+    if not WEB_APP_ORIGIN or not hmac.compare_digest(site_origin, WEB_APP_ORIGIN):
+        raise HTTPException(status_code=403, detail="This website origin is not approved by the local helper.")
+
+    return {"token": LOCAL_API_AUTH_TOKEN, "expires_with_helper": True}
 
 
 @app.get("/api/health")
@@ -824,6 +909,7 @@ async def upload_pdf(file: UploadFile = File(...)):
     file_path = os.path.abspath(os.path.join(UPLOAD_DIR, stored_name))
     total = 0
     header = bytearray()
+    upload_completed = False
 
     try:
         with open(file_path, "wb") as destination:
@@ -875,6 +961,7 @@ async def upload_pdf(file: UploadFile = File(...)):
             pass
         os.replace(temporary_metadata, metadata_path)
 
+        upload_completed = True
         return {
             "message": f"Successfully uploaded and indexed '{original_name}'",
             "original_filename": original_name,
@@ -886,11 +973,26 @@ async def upload_pdf(file: UploadFile = File(...)):
         (UPLOAD_METADATA_DIR / f"{Path(stored_name).stem}.json").unlink(missing_ok=True)
         raise
     except OSError as exc:
-        Path(file_path).unlink(missing_ok=True)
-        (UPLOAD_METADATA_DIR / f"{Path(stored_name).stem}.json").unlink(missing_ok=True)
-        (UPLOAD_METADATA_DIR / f"{Path(stored_name).stem}.json.tmp").unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail=f"Unable to store PDF metadata: {exc}") from exc
+    except Exception as exc:
+        logger.exception("Unexpected failure while processing uploaded PDF %s.", stored_name)
+        raise HTTPException(
+            status_code=500,
+            detail="The uploaded PDF could not be processed. No upload was retained.",
+        ) from exc
     finally:
+        if not upload_completed:
+            # Also covers task cancellation and unexpected indexing failures.
+            # Never leave a partial upload or metadata sidecar behind.
+            for failed_path in (
+                Path(file_path),
+                UPLOAD_METADATA_DIR / f"{Path(stored_name).stem}.json",
+                UPLOAD_METADATA_DIR / f"{Path(stored_name).stem}.json.tmp",
+            ):
+                try:
+                    failed_path.unlink(missing_ok=True)
+                except OSError:
+                    logger.warning("Could not remove failed upload artifact %s.", failed_path, exc_info=True)
         await file.close()
 
 

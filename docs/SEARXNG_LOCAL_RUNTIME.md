@@ -1,10 +1,12 @@
-# Phase 4D — Local SearXNG Runtime and Search Provider
+# Local SearXNG Runtime and Search Provider
 
-## Architecture promise
+## Architecture
 
-SearXNG is a per-user desktop component. It runs on the same computer as the Flutter app, Python backend, Ollama model runtime, research history and private PDFs. The app accepts only a local HTTP loopback address (`localhost`, `127.0.0.1` or `::1`). It does not connect to a hosted/shared SearXNG service, bind SearXNG to a LAN/public interface, use a cloud application backend, or send private PDF files or research-history records to a search provider.
+SearXNG is a per-visitor local search component. It runs on the same computer as the Python local helper, Ollama, research history and private PDFs. The public website is hosted on Vercel, but it connects to the visitor's local SearXNG through the loopback-only helper. No hosted/shared SearXNG endpoint is used.
 
-Online search still requires an internet connection: SearXNG sends the Online Mode search query to external search engines from the user's computer. Hybrid Mode does not use SearXNG; it sends search terms from the user's research question and, when needed, a short topic extracted from the uploaded PDF to the external academic providers arXiv and Crossref. Before every Hybrid run, the application requires explicit user approval for that transfer. The PDF file, full text and local evidence passages are not sent to those academic providers. Use Offline Mode when no document-derived information should leave the computer. Engine availability, rate limits, bot protection, network access and result quality depend on upstream services. Search result snippets are not full-page extraction and are not peer-review evidence.
+Online search requires an internet connection: local SearXNG sends the search query to external search engines from the visitor's computer. Engine availability, rate limits, bot protection, network access and result quality depend on those upstream services. Search snippets are not full-page extraction and are not peer-review evidence.
+
+Hybrid Mode does not use SearXNG. It sends search terms from the research question and, when needed, a short topic extracted from the uploaded PDF to arXiv and Crossref only after explicit per-run approval. The PDF file, full text and local evidence passages are not sent to those academic providers. Use Offline Mode when no document-derived information should leave the computer.
 
 ## Pinned component and local installation
 
@@ -14,16 +16,18 @@ The installer targets this pinned upstream revision:
 - Git commit: `ac80ddb032691c723bdf0ecb4ab71848036a6cb7`
 - Waitress: `3.0.2` (experimental native WSGI host)
 
-After the user selects **Install SearXNG locally** and approves the confirmation dialog, the backend downloads the pinned source archive, extracts it into a staging directory, creates an isolated Python environment, installs the upstream pinned Python requirements (excluding Granian) plus pinned Waitress, imports SearXNG and Waitress for a preflight check, and then promotes the component into its per-user component folder. Safe in-archive symlink targets are materialized as ordinary copies during extraction, avoiding Windows symlink privilege requirements. The installer rejects path traversal, absolute paths, unsupported hard links, devices and links escaping the extraction directory. It does not modify system Python packages, use Docker, run `sudo`, register a system service, or change OS startup/login configuration.
+From the website's Settings page, the visitor can choose **Install SearXNG locally** and approve the installation. The local helper downloads the pinned source archive, extracts it into a staging directory, creates an isolated Python environment, installs the upstream pinned Python requirements (excluding Granian) plus pinned Waitress, imports SearXNG and Waitress for a preflight check, and then promotes the component into the local data folder.
 
-Python 3.10–3.13 is the intended runtime range for this pinned source/dependency set. In a packaged build, configure `AI_RESEARCH_ASSISTANT_PYTHON` (or `SEARXNG_BOOTSTRAP_PYTHON`) to the bundled compatible interpreter. A packaged backend must include this bootstrap runtime before SearXNG installation is considered self-contained. A system Python fallback is used only when no bundled interpreter is configured; the app reports an error when no suitable runtime is found.
+The installer rejects path traversal, absolute paths, unsupported hard links, devices and links escaping the extraction directory. It does not modify system Python packages, use Docker, run `sudo`, register a system service, or change OS startup/login configuration.
 
-## Paths
+Python 3.10–3.13 is the intended runtime range for this pinned source/dependency set. Python 3.13 is used by the checked-in development lock. `AI_RESEARCH_ASSISTANT_PYTHON` or `SEARXNG_BOOTSTRAP_PYTHON` can select a compatible local interpreter when required.
 
-The default component folder is under the app's selected writable data directory:
+## Local paths
+
+By default, the source helper stores component files in the local repository data folder. Visitors can set `AI_RESEARCH_ASSISTANT_DATA_DIR` to use another private local data directory.
 
 ```text
-AI Research Assistant/
+data/
   components/searxng/
     source/       # pinned SearXNG source
     venv/         # isolated Python packages and Waitress
@@ -34,13 +38,11 @@ AI Research Assistant/
     searxng-install.log
 ```
 
-Development uses the existing repository `data/` directory unless `AI_RESEARCH_ASSISTANT_DATA_DIR` is set. Packaged builds use the per-user application data directory already documented in `INSTALLER_ARCHITECTURE.md`.
-
 The installer does not overwrite a pre-existing `source`, `venv`, or `settings.yml`. A partial installation is reported for inspection rather than silently erased or replaced. Logs contain local startup and dependency-installation diagnostics; review them before retrying a failed setup.
 
 ## Local-only settings
 
-The app generates a private `settings.yml` with:
+The helper generates a private `settings.yml` with:
 
 - bind address `127.0.0.1` and the configured local port (default `18888`)
 - JSON and HTML search formats enabled
@@ -49,30 +51,29 @@ The app generates a private `settings.yml` with:
 - a generated per-install 256-bit secret key
 - `valkey.url: false`
 - SearXNG debug mode disabled
+- `image_proxy: false`
 
-JSON is required because the research adapter calls `GET /search` with `format=json`. When SearXNG's JSON format is disabled, it does not return the expected JSON result payload.
-
-The setting `image_proxy: false` avoids turning this local search service into an image proxy. A public/LAN deployment is outside the application architecture.
+JSON is required because the research adapter calls `GET /search` with `format=json`.
 
 ## Runtime lifecycle
 
-The backend's FastAPI lifespan starts SearXNG only when it detects that a compatible local installation already exists. It does not download/install SearXNG on application startup. If SearXNG is missing or unavailable, offline PDF analysis and scholarly arXiv/Crossref retrieval remain usable.
+The local helper's FastAPI lifespan starts SearXNG only when it detects that a compatible local installation already exists and the saved preference enables it. It does not download/install SearXNG on helper startup. If SearXNG is missing or unavailable, offline PDF analysis and scholarly arXiv/Crossref retrieval remain usable.
 
 The manager:
 
 1. probes the local root page and verifies that it is a SearXNG HTML page;
 2. reuses an independently running local SearXNG rather than creating a duplicate;
 3. checks that the requested loopback port is free before starting its own Waitress process;
-4. starts Waitress with the local source/config environment and writes logs to the app data directory;
+4. starts Waitress with the local source/config environment and writes logs to the local data directory;
 5. stops only the exact child process created by this manager.
 
-The UI can inspect status, explicitly approve installation, start the local process, stop the process only when this app owns it, and view the install stage. Installation progress is held in backend memory; after an app/backend restart, a completed installation is re-detected from disk.
+The website Settings page can inspect status, explicitly approve installation, start the local process, stop the process only when this helper owns it, and view the install stage. Installation progress is held in backend memory; after a helper restart, a completed installation is re-detected from disk.
 
 ## Research adapter
 
-`ResearchClient.providers["web"]` now defaults to `SearXNGProvider`. It validates that the endpoint is plain HTTP on loopback, requests `/search` with a bounded result count, parses the JSON results, and maps the title, URL, optional publication date and snippet into the shared `Paper(source="web")` structure.
+`ResearchClient.providers["web"]` defaults to `SearXNGProvider`. It validates that the endpoint is plain HTTP on loopback, requests `/search` with a bounded result count, parses JSON results, and maps title, URL, optional publication date and snippet into the shared `Paper(source="web")` structure.
 
-`SEARXNG_BASE_URL` can select a different loopback port. Remote HTTP, HTTPS, LAN and public hostnames are rejected by the provider/runtime validation. The legacy `TavilyProvider` class remains in the source for compatibility/tests but is not the default provider and no API key is required for the local SearXNG path.
+`SEARXNG_BASE_URL` can select a different loopback port. Remote HTTP, HTTPS, LAN and public hostnames are rejected by provider/runtime validation. The legacy Tavily provider adapter remains in source for compatibility/tests but is not the default provider and no API key is required for the local SearXNG path.
 
 ## API
 
@@ -81,7 +82,7 @@ The UI can inspect status, explicitly approve installation, start the local proc
 | GET | `/api/runtime/searxng` | Read installation and runtime state |
 | POST | `/api/runtime/searxng/install` | Start the installer; body must contain `{"approved": true}` |
 | POST | `/api/runtime/searxng/start` | Reuse or start the local service |
-| POST | `/api/runtime/searxng/stop` | Stop only the app-owned service process |
+| POST | `/api/runtime/searxng/stop` | Stop only the helper-owned service process |
 
 `GET /api/health` reports `web_search_provider: local_searxng` and marks web search available only when the local service answers its health probe.
 
@@ -91,30 +92,22 @@ The UI can inspect status, explicitly approve installation, start the local proc
 
 This application intentionally avoids Docker as an end-user requirement and does not silently substitute a hosted service. It therefore uses Waitress as an experimental no-admin native route and must not claim official SearXNG cross-platform support from this code alone.
 
-Verified in this development session on macOS Apple Silicon:
+Historical macOS Apple Silicon verification recorded a successful install of the pinned 6,742,158-byte source archive into an isolated temporary data directory, private virtual environment creation, dependency installation, import preflight, homepage HTTP 200, and a real JSON search returning three results. That historical test did not use the visitor's normal application-data directory.
 
-- the actual installer downloaded the pinned 6,742,158-byte SearXNG source archive into an isolated temporary app-data root, safely extracted it, created a private virtual environment, installed the pinned dependencies and passed the SearXNG/Waitress import preflight
-- the runtime manager reported the fresh component installed and its API online; the SearXNG homepage returned HTTP 200
-- the local research client issued a real JSON search through `SearXNGProvider` and mapped three results successfully with zero provider errors; one result contained a low-quality acknowledgement-style snippet, so search-result snippet quality remains a limitation
-- a second manager instance correctly recognized the pre-existing user service without claiming ownership; lifecycle validation then restarted the service under the owning manager, stopped that exact child process and confirmed the loopback port was closed
-- the run used no Docker and did not access the user's normal app-data directory or personal research files
-- mocked installer tests also cover pinned archive intake, source extraction, venv staging, dependency command, import check and generated settings
+In the December 7, 2026 web-conversion audit, SearXNG was not installed in the isolated helper data directory. Its status detection was tested, but a fresh install and live search were not completed in that run. The install action was left untouched rather than bypassing the explicit installation safety gate.
 
-Not yet verified:
+Still required before claiming broad platform support:
 
-- physical Windows or Linux startup, pip installation, search, shutdown, and upgrade/recovery
-- Python and dependency wheel availability on all target architectures, particularly Windows ARM64 and Linux ARM64
-- whether Waitress is appropriate for a public release on every target OS
-
-These remain release-gating tests. Successful macOS validation does not establish Windows/Linux compatibility or upstream support.
+- physical Windows or Linux startup, pip installation, search, shutdown, and upgrade/recovery;
+- Python and dependency wheel availability on all target architectures, particularly Windows ARM64 and Linux ARM64;
+- further evaluation of whether Waitress is appropriate for a public release on every target OS.
 
 ### Secure download certificates
 
-The installer keeps HTTPS certificate verification enabled. It uses an explicitly configured `SSL_CERT_FILE`/`PIP_CERT` bundle when supplied, otherwise the maintained `certifi` CA bundle packaged with the backend. The same bundle is passed to pip and the local SearXNG child process; the installer never disables TLS verification or changes system-wide certificate settings.
-
+The installer keeps HTTPS certificate verification enabled. It uses an explicitly configured `SSL_CERT_FILE`/`PIP_CERT` bundle when supplied, otherwise the maintained `certifi` CA bundle. The installer never disables TLS verification or changes system-wide certificate settings.
 
 ### Installer shutdown and completion states
 
-The installer runs in a managed non-daemon thread. Backend shutdown requests cancellation, terminates any active installer subprocess, waits for the installer to clean up staged files, and then stops only the SearXNG service owned by this application. Component promotion is transactional: if a later promotion step fails, only paths created by that installation attempt are removed. Existing user files are not overwritten or deleted.
+The installer runs in a managed non-daemon thread. Helper shutdown requests cancellation, terminates any active installer subprocess, waits for the installer to clean up staged files, and then stops only the SearXNG service owned by this helper. Component promotion is transactional: if a later promotion step fails, only paths created by that installation attempt are removed. Existing visitor files are not overwritten or deleted.
 
 Installation and service startup are reported separately. `completed` means the component is installed and the service started; `service_start_failed` means the component is installed but its service did not start; `installed_not_started` means shutdown skipped service startup after installation completed.
