@@ -39,3 +39,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Browser bundles and PDF.js worker are reproducibly generated before dev/build
+/public/assets/browser-app.js
+/public/assets/webllm-worker.js
+/public/assets/pdf.worker.min.mjs
+/public/assets/LICENSE.pdfjs.txt
+/public/assets/chunks/

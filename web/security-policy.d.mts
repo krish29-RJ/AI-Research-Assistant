@@ -1,2 +1,2 @@
-export function sha256Source(source: string): string;
-export function buildContentSecurityPolicy(html: string): string;
+export declare const CONTENT_SECURITY_POLICY: string;
+export declare function buildContentSecurityPolicy(): string;

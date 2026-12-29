@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Research Assistant</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="brand-title">AI Research Assistant</div>
+    <div class="brand-subtitle">Private, browser-only academic research and reporting</div>
+  </div>
+  <div class="header-status-group">
+    <div id="connectorStatus" class="status-badge" role="status" aria-live="polite">Browser engine: Checking</div>
+    <div id="systemStatus" class="status-badge">Checking browser capabilities…</div>
+  </div>
+</header>
+
+<div class="app-shell">
+  <aside class="sidebar" aria-label="Application navigation">
+    <div class="sidebar-section-label">Workspace</div>
+    <nav class="sidebar-nav" aria-label="Workspace pages">
+      <button class="nav-link is-active" type="button" data-page-link="research" aria-current="page"><span class="nav-icon" aria-hidden="true">⌕</span>Research</button>
+      <button class="nav-link" type="button" data-page-link="library"><span class="nav-icon" aria-hidden="true">▤</span>Temporary PDF workspace</button>
+      <button class="nav-link" type="button" data-page-link="history"><span class="nav-icon" aria-hidden="true">◷</span>Research History</button>
+    </nav>
+    <div class="sidebar-divider"></div>
+    <div class="sidebar-section-label">Application</div>
+    <nav class="sidebar-nav" aria-label="Application pages">
+      <button class="nav-link" type="button" data-page-link="settings"><span class="nav-icon" aria-hidden="true">⚙</span>Settings</button>
+      <button class="nav-link" type="button" data-page-link="about"><span class="nav-icon" aria-hidden="true">ⓘ</span>About</button>
+    </nav>
+    <div class="sidebar-footer">Browser-only research workspace<br>No helper or installation required</div>
+  </aside>
+  <main class="app-main" id="appMain">
+    <section class="page-view is-active" id="page-research" data-page-view="research">
+  <section class="workspace-intro" aria-label="Research workspace introduction">
+    <div>
+      <div class="workspace-eyebrow">Browser-only research workspace</div>
+      <h1>Turn a research question into evidence.</h1>
+      <p>Search academic metadata, analyze PDFs privately in this tab, and build an evidence-linked report with optional on-device AI.</p>
+    </div>
+    <div class="privacy-chip"><span aria-hidden="true">●</span> PDF files stay in this tab · Hybrid shares only the exact queries shown for approval</div>
+  </section>
+
+  <!-- Research Configuration Card -->
+  <div class="card">
+    <div class="form-row">
+      <label for="queryInput">Research Topic / Query</label>
+      <textarea id="queryInput" rows="3" maxlength="1200" placeholder="Describe your research question or topic. You can write multiple sentences..." spellcheck="true"></textarea>
+    </div>
+
+    <div class="form-row">
+      <label>Research Mode</label>
+      <div class="mode-grid">
+        <div class="mode-card selected" data-mode="online" role="button" tabindex="0" aria-pressed="true">
+          <div class="mode-card-title">Online Mode</div>
+          <div class="mode-card-desc">Searches Crossref and OpenAlex academic metadata. arXiv opens in a direct search tab; general web search is not proxied.</div>
+        </div>
+        <div class="mode-card" data-mode="offline_mac" role="button" tabindex="0" aria-pressed="false">
+          <div class="mode-card-title">PDF-only Mode</div>
+          <div class="mode-card-desc">Uses only PDFs loaded in this tab with page-specific citations</div>
+        </div>
+        <div class="mode-card" data-mode="hybrid" role="button" tabindex="0" aria-pressed="false">
+          <div class="mode-card-title">Hybrid Mode</div>
+          <div class="mode-card-desc">PDF evidence plus external academic metadata after exact-query consent</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PDF Upload area (for Offline / Hybrid research) -->
+    <div id="pdfUploadSection" class="form-row" style="display: none;">
+      <label for="pdfFileInput">Add research PDFs (PDF)</label>
+      <div class="upload-area">
+        <input type="file" id="pdfFileInput" accept=".pdf" multiple hidden>
+        <button class="btn-secondary" id="choosePdfBtn" type="button">Choose PDF files</button><div id="uploadStatusText">Select one or more PDFs. Files and extracted passages stay in this browser tab.</div>
+      </div>
+    </div>
+
+    <div class="button-group">
+      <button class="btn-primary" id="runBtn" type="button">Run Research</button><button class="btn-secondary" id="loadModelFromResearchBtn" type="button">Load browser AI</button><button class="btn-secondary" id="cancelResearchBtn" type="button" hidden>Cancel</button>
+      <button class="btn-secondary" id="previewPlanBtn" type="button">Preview Plan</button>
+    </div>
+
+    <!-- Preview and execution feedback stays beside the research controls. -->
+    <div id="progressPanel" class="progress-panel" role="region" aria-label="Research plan and execution trace" aria-live="polite">
+      <h3 style="margin-top:0; font-size:1.05rem;">Execution Trace &amp; Subtasks</h3>
+      <div id="subtaskList" aria-busy="false"></div>
+    </div>
+  </div>
+
+  <!-- Results Section -->
+  <div id="resultsCard" class="card results-section">
+    <div style="display: flex; justify-content: space-between; align-items: baseline;">
+      <h2 style="margin-top:0; font-size:1.3rem;">Research Findings & Verification</h2>
+      <span id="metricsLabel" style="font-size:0.85rem; color:var(--text-muted);"></span>
+    </div>
+
+    <p id="researchTopicLabel" class="history-empty"></p>
+    <div id="providerNoticesBox" class="provider-notices" role="status" aria-live="polite" hidden></div>
+    <h3>Executive Summary</h3>
+    <div id="executiveSummary" class="summary-box"></div>
+
+    <h3>Key Findings</h3>
+    <ol id="findingsList" style="padding-left: 1.25rem; font-size: 0.92rem;"></ol>
+
+    <h3>Claim Assessment</h3>
+    <p class="history-empty">Each displayed claim includes an exact excerpt from its cited source and a local AI support assessment. The check is heuristic, not proof of truth or scientific validity; inspect the linked source before relying on it.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Claim</th>
+          <th>Evidence check</th>
+          <th>Supporting source and exact excerpt</th>
+        </tr>
+      </thead>
+      <tbody id="claimsTableBody"></tbody>
+    </table>
+
+    <h3>Verification Notes and Limitations</h3>
+    <ul id="reportLimitationsList" class="report-limitations"></ul>
+
+    <h3>Potential Contradictions</h3><div id="conflictsList"></div><h3 style="margin-top: 1.5rem;">Evidence Pool</h3>
+    <div id="evidenceList"></div>
+
+    <div class="export-bar"><button class="btn-primary" id="saveReportBtn" type="button">Save report in this browser</button>
+      <button class="btn-secondary" id="exportMarkdownBtn" type="button">Download Markdown (.md)</button>
+      <button class="btn-secondary" id="exportHtmlBtn" type="button">Download HTML (.html)</button>
+      <button class="btn-secondary" id="exportPdfBtn" type="button">Download PDF (.pdf)</button>
+      <p class="settings-help">PDF export uses built-in standard fonts; non-Latin glyphs may be replaced. Markdown and HTML exports preserve Unicode text.</p>
+    </div>
+  </div>
+
+    </section>
+
+    <section class="page-view" id="page-history" data-page-view="history">
+      <div class="page-heading">
+        <div class="page-eyebrow">Workspace</div>
+        <h1>Research History</h1>
+        <p>Browse reports created during this browser tab session. Nothing is synced to a server.</p>
+      </div>
+  <div class="card" id="historyCard">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:1rem;">
+      <h2 style="margin:0; font-size:1.15rem;">Session reports</h2>
+      <span style="font-size:0.78rem; color:var(--text-muted);">Temporary · this tab only</span>
+    </div>
+    <div class="history-toolbar">
+      <label class="visually-hidden" for="historySearch">Search research history</label>
+      <input id="historySearch" type="text" placeholder="Search previous research topics..." aria-label="Search research history">
+      <button class="btn-secondary" id="historySearchBtn" type="button">Search</button>
+      <button class="btn-secondary" id="historyRefreshBtn" type="button">Refresh</button><button class="btn-secondary" id="clearSessionHistoryBtn" type="button">Clear session</button>
+    </div>
+    <div id="historyStatus" class="history-empty" role="status">Loading saved research...</div>
+    <div id="historyList"></div>
+  </div>
+    </section>
+
+    <section class="page-view" id="page-library" data-page-view="library">
+      <div class="page-heading page-heading-row">
+        <div>
+          <div class="page-eyebrow">Workspace</div>
+          <h1>PDF Library</h1>
+          <p>PDFs loaded into this browser tab. Files and extracted text remain temporary.</p>
+        </div>
+        <button class="btn-primary" id="addLibraryPdfBtn" type="button">＋ Add PDF</button>
+        <input type="file" id="libraryPdfFileInput" accept=".pdf" multiple hidden>
+      </div>
+      <div class="card">
+        <div class="library-toolbar">
+          <label class="visually-hidden" for="pdfLibrarySearch">Search PDF library</label>
+          <input id="pdfLibrarySearch" type="text" placeholder="Search your PDF library..." aria-label="Search PDF library">
+          <button class="btn-secondary" id="pdfLibrarySearchBtn" type="button">Search</button>
+          <button class="btn-secondary" id="pdfLibraryRefreshBtn" type="button">Refresh</button>
+        </div>
+        <p id="pdfLibraryStatus" class="history-empty" role="status">Loading your local PDFs...</p>
+        <div id="pdfLibraryList"></div><div class="library-toolbar"><input id="pdfTextSearch" type="text" placeholder="Search extracted PDF passages..." aria-label="Search PDF passages"><button class="btn-secondary" id="pdfTextSearchBtn" type="button">Search text</button></div><div id="pdfTextSearchResults"></div>
+      </div>
+      <p class="history-empty">PDFs remain on this computer. Older uploads may display a generated identifier because their original file names were not recorded at upload time.</p>
+    </section>
+
+    <section class='page-view' id='page-settings' data-page-view='settings'>
+  <div class='page-heading'><div class='page-eyebrow'>Application</div><h1>Settings</h1><p>Manage browser AI, model cache, research sources, privacy and temporary data. No local service or account is required.</p></div>
+  <div class='card'><h2>Browser AI engine</h2>
+    <div class='service-status'><span id='browserAiBadge' class='badge'>Checking WebGPU…</span><span id='browserAiText' class='settings-status-text' role='status'>Checking browser GPU support.</span></div>
+    <div class='settings-field'><label for='preferredModel'>On-device model</label><select id='preferredModel'></select><p class='settings-help'>Choose 0.5B for lower memory, 1.5B for a balance, or 3B for stronger local reasoning (about 2.45 GB estimated GPU memory). The first model download is large and cached by the browser. No hosted AI fallback is used.</p></div>
+    <div id='modelManagerStatus' class='settings-status-text' role='status' aria-live='polite'></div>
+    <div class='button-group'><button class='btn-primary' id='loadModelBtn' type='button'>Download / load model</button><button class='btn-secondary' id='checkModelCacheBtn' type='button'>Check model cache</button><button class='btn-secondary' id='unloadModelBtn' type='button'>Unload model</button><button class='btn-secondary' id='clearModelCacheBtn' type='button'>Clear model cache</button></div>
+    <button class='btn-secondary' id='saveSettingsBtn' type='button'>Save model preference</button></div>
+  <div class='card'><h2>Academic research sources</h2>
+    <label class='consent-label'><input type='checkbox' id='crossrefEnabled' checked> Crossref metadata search</label>
+    <label class='consent-label'><input type='checkbox' id='openAlexEnabled' checked> OpenAlex metadata search</label>
+    <p class='settings-help'>OpenAlex keyless access currently has a $0.10/day anonymous budget shared by the public IP/network; requests stop safely on quota exhaustion. No API key, payment credential or paid fallback is configured. arXiv search opens directly on arxiv.org because its API does not provide browser CORS access; no proxy is used.</p></div>
+  <div class='card'><h2>Research privacy</h2>
+    <p class='settings-help'>PDFs are parsed in this tab. PDF bytes and extracted passages are not uploaded or sent to academic providers. Online research sends the topic you type to enabled providers. Hybrid research displays that exact query and asks before sending it. PDF-only mode makes no academic provider requests.</p>
+    <p class='settings-help'>Default history exists only in this tab's memory. Optional saved reports use browser local storage and omit PDF passages. Model cache is separate from research data.</p>
+    <label class='consent-label'><input type='checkbox' id='enableSavedReports'> Enable optional saved reports in this browser</label>
+    <div class='button-group'><button class='btn-danger' id='clearResearchDataBtn' type='button'>Clear temporary PDFs and reports</button></div><div id='settingsStatus' role='status' aria-live='polite'></div></div>
+  <div class='card'><h2>Optional saved reports</h2>
+    <p class='settings-help'>Saved reports remain in this browser only. PDF files, extracted passages and raw PDF text are excluded. Saving is an explicit action from the report.</p>
+    <p id='savedReportsStatus' class='history-empty' role='status'>No saved reports.</p><div id='savedReportsList'></div>
+    <button class='btn-danger' id='clearSavedReportsBtn' type='button'>Clear saved reports</button></div>
+</section>
+<section class='page-view' id='page-about' data-page-view='about'>
+  <div class='page-heading'><div class='page-eyebrow'>Application</div><h1>About AI Research Assistant</h1><p>A browser-only research workspace for academic discovery, private PDF analysis and evidence-linked reports.</p></div>
+  <div class='about-grid'>
+    <div class='card about-card about-card-wide'><h2>Browser-only architecture</h2><p>The website runs without Python, Ollama, SearXNG, a connector, extension or desktop installation. PDF parsing, evidence retrieval and report generation run in this browser tab. Optional AI inference uses WebLLM and WebGPU on your device.</p><h2>What it does</h2><p>Search Crossref and OpenAlex metadata, analyze text-based PDFs with page references, organize evidence and export reports. General web search is offered as direct search links rather than a hidden proxy or paid API.</p></div>
+    <div class='card about-card'><h2>Research modes</h2><ul><li><strong>Online:</strong> Academic metadata retrieval and optional on-device synthesis.</li><li><strong>PDF-only:</strong> Browser-local PDF passage retrieval; no external academic request.</li><li><strong>Hybrid:</strong> PDF evidence plus academic metadata after exact-query consent.</li></ul></div>
+    <div class='card about-card'><h2>Privacy and cost</h2><p>PDFs and extracted passages are never uploaded. No cloud AI, paid search, research backend, cloud database or cloud file storage is required. There is no hosted AI fallback. Crossref public search is limited to one query per second. OpenAlex keyless use currently has a $0.10/day anonymous budget shared by the public IP/network and is stopped on quota exhaustion. No API key or paid fallback is configured. Model downloads use public model hosting and consume the visitor's bandwidth and device resources.</p></div>
+    <div class='card about-card'><h2>Technology</h2><ul><li>Next.js static frontend on Vercel</li><li>WebLLM + WebGPU local inference</li><li>PDF.js browser parsing</li><li>Crossref and OpenAlex public metadata</li><li>Browser-only history and report exports</li></ul></div>
+    <div class='card about-card about-card-wide'><h2>Limitations</h2><p>arXiv's public API does not provide browser CORS access; use the direct search link below. No proxy is used. Scanned-image OCR is not provided. Password-protected PDFs prompt for their password in this tab; the password is not stored or transmitted. WebGPU support and available memory depend on the visitor's browser and device. Metadata and keyword matching are not proof that a paper supports a claim. PDF export uses standard fonts and may replace non-Latin glyphs; use Markdown or HTML for full Unicode.</p><p><a id='arxivSearchLink' href='https://arxiv.org/search/' target='_blank' rel='noopener noreferrer'>Open arXiv search</a> · <a href='https://www.crossref.org/documentation/retrieve-metadata/rest-api/' target='_blank' rel='noopener noreferrer'>Crossref API</a> · <a href='https://help.openalex.org/api/' target='_blank' rel='noopener noreferrer'>OpenAlex API</a></p></div>
+  </div>
+</section>
+<dialog id="pdfPasswordDialog" class="password-dialog" aria-labelledby="pdfPasswordTitle" aria-describedby="pdfPasswordMessage">
+  <form id="pdfPasswordForm" method="dialog" class="password-dialog-card">
+    <h2 id="pdfPasswordTitle">Unlock password-protected PDF</h2>
+    <p id="pdfPasswordMessage" aria-live="polite">Enter the PDF password. It is used only in this tab and is not stored or transmitted.</p>
+    <label for="pdfPasswordInput">PDF password</label>
+    <input id="pdfPasswordInput" class="password-input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="button-group">
+      <button class="btn-secondary" id="pdfPasswordCancelBtn" type="button">Cancel</button>
+      <button class="btn-primary" id="pdfPasswordSubmitBtn" type="submit">Unlock PDF</button>
+    </div>
+  </form>
+</dialog>
+<script type="module" src="/assets/browser-app.js"></script>
+
+</body>
+</html>

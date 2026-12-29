@@ -497,3 +497,67 @@ No Git commit or push was made.
 - PDF Library “Open PDF” now fetches through the authenticated local helper, validates `application/pdf`, and opens a blob URL. The UI regression test and live authenticated PDF content/invalid-token checks passed. A CDP click-through was not completed.
 - Production homepage: HTTP 200; all five pages rendered in headless Chrome; Connect action present; CSP/security headers present; zero CSP violations and zero JavaScript error lines.
 - The working tree was snapshotted in a Git stash before fast-forwarding to the existing remote `web-version` head. The stash remains as a recovery snapshot. Local `main` is unchanged. No push or deployment has occurred yet.
+
+
+---
+
+# Browser-only web version — verification record
+
+**Verification date:** 2026-12-18
+**Scope:** `web/` static browser application on the existing `web-version` branch.
+**Important:** This is a local pre-deployment verification record. It does not claim that the current production URL contains these changes.
+
+## Automated checks
+
+| Check | Result | Evidence |
+|---|---|---|
+| `npm test` | PASS — 42 tests, 0 failures, 0 skipped | Node test runner; includes privacy, PDF, provider, rate-limit, UI contract, CSP and export tests |
+| `npm run lint` | PASS | ESLint exit code 0 |
+| `npm run typecheck` | PASS | `tsc --noEmit` exit code 0 |
+| `npm audit` | PASS — 0 vulnerabilities | npm audit output |
+| `npm run build` | PASS | Next.js static export generated `out/`; routes `/` and `/_not-found` are static |
+
+The build emits a WebLLM browser bundle of approximately 5.9 MB plus the app bundle. Model weights are downloaded separately by the visitor and are not included in the deployment.
+
+## Browser and workflow checks
+
+| Area | Result | Observed behavior |
+|---|---|---|
+| WebGPU detection | PASS | Chrome on MacBook Pro M4 exposed a real WebGPU adapter. |
+| WebLLM 0.5B | PASS — inference executed | Qwen2.5 0.5B Instruct loaded from public model hosting/cache and performed on-device generation. |
+| AI synthesis quality | FAIL — output withheld safely | The tested 0.5B model returned titles/copied or weakly supported text that failed citation/source-copy validation. The app showed an extractive source index and no unverified AI claims. |
+| WebLLM 1.5B | BLOCKED | Download remained at approximately 18% / 151 MB during the test window and was stopped; no inference result is claimed. |
+| Local AI planning | PASS | Model generated focused subqueries; deterministic query fallbacks are used when output is low quality. |
+| PDF-only | PASS | Three subtasks executed against browser-local passages; network capture showed no Crossref/OpenAlex request. |
+| Online | PASS | Three subtasks executed sequentially; Crossref/OpenAlex returned HTTP 200 responses; results were deduplicated and ranked. |
+| Hybrid consent | PASS | Consent displayed all exact outbound queries. Cancelling consent produced zero provider requests; accepting it sent only the approved query strings. |
+| PDF privacy | PASS | Browser network capture showed no PDF bytes, extracted text, passage, filename or report sent to an external provider. |
+| Multiple PDFs | PASS | Two PDFs were loaded in one session and appeared in the temporary library. |
+| Individual PDF removal | PASS | Removing one PDF removed its passages; a subsequent PDF-only run returned evidence only from the remaining PDF. |
+| Page citations | PASS | Extracted passages retained source document IDs and page numbers. |
+| Oversized PDF | PASS | A 31 MB test file was rejected against the 20 MB per-file limit. |
+| Corrupt / image-only PDF | PASS | Corrupt files fail safely; image-only scanned pages are reported as unsupported text extraction. |
+| Encrypted PDF | BLOCKED | No PDF encryption utility was available in the existing environment; no additional tool was installed. The UI documents that password-protected files must be unlocked and re-saved. |
+| OCR | NOT APPLICABLE | Browser OCR is intentionally not implemented; scanned-image OCR limitation is disclosed. |
+| Markdown / HTML / PDF export | PASS | All export paths were exercised; generated PDF was parsed and contained multiple pages and report content. |
+| Session-only history | PASS | Default history disappeared after a page reload. |
+| Optional saved reports | PASS | Saved report open/delete was exercised; persisted report data excluded PDF passages and extracted PDF text. |
+| Data/cache separation | PASS | Clearing research data left the WebLLM model cache intact. |
+| Cancellation | PASS | Cancel during local AI synthesis stopped the run, marked remaining subtasks cancelled and restored the Run button. Cancellation may take several seconds while the WebGPU stream stops. |
+| Unsupported WebGPU | PASS — simulated | Removing `navigator.gpu` disabled model controls; PDF-only research remained usable without hosted AI fallback. |
+| Responsive layout | PASS | Mobile/tablet emulation showed no document-level horizontal overflow. |
+| Root route | PASS | Static `/` route redirected to `/app.html` in local preview. |
+
+## Known external and functional limitations
+
+- The 0.5B model's inference works, but its evidence-grounded synthesis quality did not pass the app's validation in the observed run. The app intentionally withholds weak claims rather than presenting them as verified.
+- The 1.5B model download did not complete; stronger-model inference is unverified.
+- arXiv's public Atom API currently does not permit browser CORS from this static origin. The app links directly to arXiv search instead of proxying the request.
+- OpenAlex anonymous access has a small free daily budget shared by the public IP/network. Crossref and OpenAlex availability/quotas can change; the app stops safely and does not use paid fallbacks.
+- Scanned-image OCR is unsupported. Password-protected PDFs must be unlocked and re-saved.
+- PDF export uses standard fonts and may replace non-Latin glyphs; Markdown and HTML preserve Unicode.
+- The local browser tests do not verify Vercel's deployed CSP, response headers, production routing, production WebGPU model download, or production-domain workflows.
+
+## Release status
+
+The local static build and automated/browser tests above are evidence for the working tree only. GitHub commit/push, the associated Vercel deployment, production headers, production-domain smoke tests and full production workflow verification must be recorded separately after deployment. Do not treat this file as a production launch sign-off.

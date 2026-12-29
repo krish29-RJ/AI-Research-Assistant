@@ -20,6 +20,11 @@ const eslintConfig = defineConfig([
     ".next/**",
     "out/**",
     "build/**",
+    "public/assets/browser-app.js",
+    "public/assets/webllm-worker.js",
+    "public/assets/pdf.worker.min.mjs",
+    "public/assets/LICENSE.pdfjs.txt",
+    "public/assets/chunks/**",
     "next-env.d.ts",
   ]),
 ]);

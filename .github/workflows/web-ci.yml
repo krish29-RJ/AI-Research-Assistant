@@ -72,12 +72,12 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Install frontend dependencies
         run: npm ci
-      - name: Test Content Security Policy
-        run: npm run test:security
+      - name: Run web unit, privacy, UI and export tests
+        run: npm test
       - name: Run ESLint
         run: npm run lint
       - name: Run TypeScript
-        run: npx tsc --noEmit
+        run: npm run typecheck
       - name: Audit npm dependencies
         run: npm audit --audit-level=moderate
       - name: Build production website

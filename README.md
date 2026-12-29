@@ -1,171 +1,99 @@
 # AI Research Assistant
 
-A public browser-based research workspace backed by a private local research engine. The website is hosted on Vercel; each visitor runs the Python backend, Ollama and SearXNG on their own computer.
+An installation-free academic research website. The web version is hosted as a static application on the existing Vercel project; PDF processing, research orchestration, optional AI inference and report generation run in the visitor's browser.
 
-**The web interface preserves the original application's design and workflows.** It is not a new chatbot or a hosted AI service.
+## Browser-only web version
 
-## How it works
+The current web implementation is on the existing GitHub branch named web-version.
 
-```text
-Visitor's browser
-  └── Vercel website (Next.js + original UI)
-        │ user-approved, origin-bound loopback pairing
-        ▼
-Visitor's computer — 127.0.0.1:8000
-  └── Python local helper / FastAPI
-        ├── Ollama — visitor's local AI model
-        ├── SearXNG — visitor's local web search
-        ├── Local PDF indexing and retrieval
-        ├── Research agent and evidence verification
-        ├── SQLite research history
-        └── Markdown / HTML / PDF report export
-```
+Visitors do not install or run:
+- Python or a local helper
+- Ollama or SearXNG
+- A browser extension or connector
+- A desktop application
+- A research backend or local service
 
-Vercel serves only the frontend. It does not process visitors' PDFs, run their AI models, host their SearXNG instance, or store their research history.
+### Architecture
 
-A browser cannot silently install software or start local processes. Visitors install and start the local Python helper once. The website pairs directly with that helper after the user selects Connect; no browser extension or manual session-token copying is required. Chromium-based browsers may ask permission before the website contacts the local helper.
+    Visitor browser
+      ├── Existing Vercel static website (Next.js export)
+      ├── PDF.js — local PDF parsing and page-aware passage retrieval
+      ├── WebLLM + WebGPU — optional on-device AI inference
+      ├── Crossref / OpenAlex — public academic metadata queries
+      ├── Browser memory — temporary PDFs and session reports
+      └── Browser downloads — Markdown, HTML and PDF exports
 
-## Features
+No research backend, cloud database, cloud file storage, paid AI endpoint, paid search API, proxy or hosted inference is required by the web app.
 
-- Original research workspace and interface, served from `ui/index.html`.
-- Online research through local SearXNG plus arXiv and Crossref.
-- Offline private PDF research using local files and local AI.
-- Hybrid research with explicit per-run consent before sending search terms to arXiv and Crossref.
-- PDF upload, indexing, page-aware evidence retrieval and source verification.
-- Local research history stored in SQLite.
-- Evidence-linked findings, claims and citations.
-- Markdown, HTML and PDF report exports.
-- Local Ollama lifecycle and model catalogue/installation management.
-- Local SearXNG installation and lifecycle management, after explicit approval.
-- Hardware assessment and model recommendations for the visitor's device.
+## Research features
 
-No paid AI API or paid search API is required by the default architecture. This does not guarantee unlimited service: Vercel, internet providers, external search engines, arXiv and Crossref can apply their own limits or availability policies.
+- Online academic metadata search through Crossref and OpenAlex.
+- PDF-only research from files loaded into the current browser tab.
+- Hybrid research with explicit approval of every exact outbound query (the original question plus locally generated subqueries) before academic providers are contacted.
+- Browser-only PDF extraction, page citations, passage ranking and evidence organization.
+- Optional local WebGPU AI synthesis using Qwen2.5 0.5B (low memory), 1.5B (balanced default), or 3B (higher quality) MLC quantized models.
+- Source metadata validation, citation references, heuristic claim matching and potential contradiction flags.
+- Session-only history and temporary PDF library.
+- Optional browser-local saved reports that exclude PDF passages.
+- Markdown, HTML and direct PDF downloads.
+- Separate controls for temporary research data and the browser's cached model files.
 
-## Local development
+## Privacy and zero-cost design
 
-### 1. Install Python dependencies
+- Original PDFs and extracted PDF text are never uploaded or sent to an external AI provider.
+- PDF-only mode makes no academic provider requests.
+- Hybrid mode sends only the exact approved search queries; it never sends the PDF, extracted passages, filename or report.
+- AI inference stays on the visitor's WebGPU device. Unsupported devices receive non-AI research functionality; there is no hosted AI fallback. AI claims are shown only when their evidence IDs are valid, cited-text overlap passes local checks and the output is not merely a source title or verbatim copy; this is not scientific proof. The 0.5B and 1.5B models have completed local WebGPU inference tests, but their outputs can fail strict citation/evidence validation; the 3B model is undergoing runtime verification.
+- Default history is memory-only. Optional saved reports require explicit user choice and omit extracted PDF passages.
+- Model weights are downloaded and cached separately from research data.
+- No analytics, telemetry, cloud research database, file storage or paid fallback is configured.
 
-Use Python 3.13 for the checked-in dependency lock.
+Free third-party access is subject to provider limits and availability. Crossref's public search/query pool currently allows one query request per second and one concurrent query. OpenAlex anonymous access has a small free daily usage budget (currently $0.10/day) shared by the originating public IP/network; the app uses no API key or payment credential and stops on quota errors. The arXiv Atom API does not currently permit browser CORS from this static site, so the app offers direct arXiv search links instead of using a proxy. General web search is linked out to public search pages rather than proxied.
 
-macOS/Linux:
+## Supported PDF scope
 
-```bash
-python3.13 -m venv .venv
-source .venv/bin/activate
-python -m pip install --require-hashes -r requirements-dev.lock
-python -m pip install --no-deps --no-build-isolation -e .
-```
+- Up to 5 PDFs in a tab session.
+- 20 MB maximum per PDF.
+- 250 pages maximum per PDF.
+- 1,000,000 extracted characters maximum per PDF.
+- Text-searchable PDFs only. Scanned-image OCR is not implemented. PDF export uses standard fonts and may replace non-Latin glyphs; Markdown/HTML preserve Unicode.
+- Password-protected PDFs can be unlocked in the current tab with the password supplied by the user; the password is used only for that PDF.js session and is not persisted.
 
-Windows PowerShell:
+Metadata and heuristic matching do not prove that a paper supports a scientific claim. Review full papers, methods and citations before relying on conclusions.
 
-```powershell
-py -3.13 -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install --require-hashes -r requirements-dev.lock
-python -m pip install --no-deps --no-build-isolation -e .
-```
+## Develop and test
 
-### 2. Start the local helper
+Requirements: Node.js 22+ and npm.
 
-From the repository root:
+    cd web
+    npm ci
+    npm run dev
 
-```bash
-python scripts/start_web_helper.py --origin http://localhost:3000
-```
+The predev lifecycle generates the browser app bundle and workers.
 
-Keep this terminal open. The helper binds only to loopback and generates a fresh session token internally. The website obtains it directly after the user initiates pairing from the exact approved origin.
+Run the verification suite and production build:
 
-### 3. Start the website
+    npm test
+    npm run lint
+    npm run typecheck
+    npm audit
+    npm run build
 
-In a second terminal:
+Preview the generated static export after building:
 
-```bash
-cd web
-npm install
-npm run dev
-```
+    npm start
 
-Open http://localhost:3000, allow Loopback Network access if the browser asks, and select Connect. The website pairs directly with the local helper.
+The full architecture, privacy boundaries, provider policies, browser requirements and limitations are documented in [docs/WEB_BROWSER_ONLY.md](docs/WEB_BROWSER_ONLY.md). The previous local-helper architecture is marked retired in [docs/WEB_LOCAL_HELPER.md](docs/WEB_LOCAL_HELPER.md).
 
-## Visitor setup after deployment
+## Deploy the existing web project
 
-Visitors need:
+- Repository: krish29-RJ/AI-Research-Assistant
+- Branch: web-version only
+- Vercel project: ai-research-assistant
+- Root directory: web
+- Framework: Next.js static export
+- Build command: npm run build
+- Output directory: out
+- Security headers and CSP: web/vercel.json
 
-1. Python 3.13 and a local copy of the [AI Research Assistant repository](https://github.com/krish29-RJ/AI-Research-Assistant) at the same release as the website, with its Python dependencies installed.
-2. Ollama installed locally with at least one compatible model selected in Settings.
-3. SearXNG installed locally and enabled, or installed from the website's Settings page after reviewing the approval prompt.
-4. The local helper running with the exact website origin.
-
-Example helper command:
-
-```bash
-python scripts/start_web_helper.py --origin https://YOUR-VERCEL-DOMAIN.vercel.app
-```
-
-The internal token expires when the helper stops. Visitors keep the terminal open while using the website. The helper approves only the exact origin supplied at startup; use the deployed HTTPS origin for production. Setup details, supported browser permissions, security controls and privacy boundaries are in [docs/WEB_LOCAL_HELPER.md](docs/WEB_LOCAL_HELPER.md).
-
-## Deploy the frontend to Vercel
-
-1. Select this repository in Vercel.
-2. Set the project Root Directory to `web`.
-3. Use the Next.js framework preset and the default build command.
-4. Deploy the frontend.
-5. Give visitors the exact production or preview origin for their local-helper command.
-
-The web folder contains the self-contained browser UI at `web/public/index.html`. The root route redirects to it. There are no Vercel rewrites to localhost: on Vercel, localhost would refer to Vercel's own server, not the visitor's computer.
-
-This repository has not been deployed or published as part of the local web conversion.
-
-## Tests and verification
-
-Python backend and research tools:
-
-```bash
-source .venv/bin/activate
-python -m pytest -q
-```
-
-Frontend:
-
-```bash
-cd web
-npm run lint
-npx tsc --noEmit
-npm run build
-```
-
-The browser UI is also tested with a real headless Chrome session for helper pairing, navigation and responsive layout. See [docs/TESTING.md](docs/TESTING.md) for the current verification record and historical test logs.
-
-## Repository structure
-
-```text
-api/                    FastAPI local helper API
-core/                   Research agent, Ollama, SearXNG, history, verification
-docs/                   Architecture, local helper, privacy and testing
-runtime/                Local backend entry point
-scripts/                Local web-helper launcher and development utilities
-src/research_tools/     arXiv, Crossref, SearXNG and PDF extraction
-tests/                  Python API and research regression tests
-ui/index.html           Original interface source of truth
-web/                    Public Next.js frontend for Vercel
-```
-
-## Team responsibilities
-
-| Stage | Owner | Responsibilities |
-|---|---|---|
-| Research & Tool Integration | Ripunjay Roshan | arXiv, Crossref, PDF extraction and provider integration |
-| Agent Logic & Backend | Shivansh Goel | Planning, local AI client and autonomous research workflow |
-| Analysis & Verification | Deekshith R | Evidence, citation and contradiction verification |
-| UI & Report Generation | Pranav Singh | Original UI, browser integration and report export |
-
-## Important privacy and security boundaries
-
-- The local helper must bind only to loopback; never expose it on `0.0.0.0` or a LAN address.
-- The public website must use HTTPS.
-- The helper requires a fresh token and an exact approved website origin for API operations.
-- DNS-rebinding Host headers are rejected.
-- The browser's loopback permission must be granted by the visitor.
-- Offline PDFs, uploaded files, history and exports stay in the visitor's local data directory.
-- Hybrid mode sends only approved search terms/topic to arXiv and Crossref; it does not upload the PDF or full document text.
-- Never disable TLS verification or configure wildcard CORS origins for public use.
+No production environment variables or backend services are required. The web conversion does not modify the separate desktop/backend implementation in this repository.
