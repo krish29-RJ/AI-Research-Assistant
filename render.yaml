@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: ai-research-assistant-api
+    runtime: python
+    plan: free
+    buildCommand: pip install .
+    startCommand: uvicorn api.hosted_server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    autoDeploy: false
+    envVars:
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false
+      - key: CLOUDFLARE_ACCOUNT_ID
+        value: 952e3a0b83133b5788926d867f767188
+      - key: CLOUDFLARE_MODEL
+        value: '@cf/ibm-granite/granite-4.0-h-micro'
+      - key: CORS_ALLOW_ORIGINS
+        sync: false
